@@ -60,6 +60,7 @@ window.Main = (function() {
     events.initViewToggles();
     window.Editor.init();
     window.Modals.init();
+    window.CardForms.init();
     window.Worklist.init();
     window.Attempt.init();
     window.Clients.init();

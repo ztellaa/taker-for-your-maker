@@ -1,3 +1,10 @@
+  /* RBC Display as installed on this computer. The files aren't part of the
+     CRM. Without it, the next font in the list is used. */
+  @font-face{ font-family:'RBC Display Local'; font-weight:100 500; src:local('RBC Display Regular'),local('RBCDisplay-Regular'),local('RBC Display'); }
+  @font-face{ font-family:'RBC Display Local'; font-weight:100 500; font-style:italic; src:local('RBC Display Italic'),local('RBCDisplay-Italic'),local('RBCDisplay-RegularItalic'); }
+  @font-face{ font-family:'RBC Display Local'; font-weight:600 700; src:local('RBC Display Bold'),local('RBCDisplay-Bold'); }
+  @font-face{ font-family:'RBC Display Local'; font-weight:800 900; src:local('RBC Display ExtraBold'),local('RBC Display Extra Bold'),local('RBCDisplay-ExtraBold'); }
+
   :root{ 
     /* RBC Brand Colors */
     --rbc-grey: #1f1f1f;
@@ -28,10 +35,12 @@
     padding:0;
     background:var(--bg);
     color:var(--text);
-    font:15px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Inter,Helvetica,Arial,sans-serif;
+    font:15px/1.5 'RBC Display Local','RBC Display','RBC Display Regular',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Inter,Helvetica,Arial,sans-serif;
     height:100%;
     -webkit-font-smoothing: antialiased;
   }
+
+  button,input,select,textarea{ font-family:inherit; }
 
   .muted {
     color: var(--muted);
@@ -42,8 +51,7 @@
     position:sticky;
     top:0;
     z-index:1000;
-    background:linear-gradient(180deg,rgba(26,27,30,.98),rgba(26,27,30,.95));
-    backdrop-filter:saturate(1.2) blur(12px);
+    background:linear-gradient(180deg,#1a1b1e,#1c1d20);
     border-bottom:1px solid var(--border);
     padding:12px 16px;
     box-shadow: 0 2px 8px rgba(0,0,0,.2);
@@ -201,11 +209,12 @@
   .stage{
     position:absolute;
     transform-origin:0 0;
-    will-change:transform;
     min-width:100%;
     min-height:100%;
   }
   
+  svg.links path{ stroke-width:max(calc(var(--w) * 1px), calc(var(--least) * 1px / var(--z, 1))); }
+
   svg.links{
     position:absolute;
     inset:0;
@@ -893,6 +902,8 @@
   .attempt-window[hidden]{ display:none; }
   .attempt-window a{ color:#6db8ff; }
   .attempt-window textarea, .attempt-window input:not([type=radio]):not([type=checkbox]){ width:100%; background:var(--panel-2); color:var(--text); border:1px solid var(--border); border-radius:8px; padding:8px; font:inherit; }
+  .aw-head{ position:sticky; top:-14px; z-index:2; margin:-14px -16px 0; padding:12px 16px 8px; background:var(--panel); cursor:grab; user-select:none; touch-action:none; }
+  .modal.movable > h3:first-child{ cursor:grab; user-select:none; touch-action:none; }
   .aw-head{ display:flex; justify-content:space-between; align-items:center; font-size:16px; }
   .aw-actions{ display:grid; grid-template-columns:1fr 1fr; gap:8px; }
   .aw-actions .btn{ padding:12px; font-size:15px; }
@@ -944,14 +955,23 @@
   /* ---------- Version 15.1 ---------- */
   .meta{ color:var(--muted); font-size:13px; display:flex; gap:4px 10px; flex-wrap:wrap; margin:4px 0; }
 
-  /* Cards on the map. --c is the colour of the branch, or the one Jon picked. */
+  /* Cards on the map. --card is the background, --c the frame, --b the branch.
+     Every card runs from its background to a slightly darker one, left to right. */
   .node{
     --card:#fff; --ink:#16233a; --soft:#56657c; --line:rgba(22,35,58,.13); --link:#005daa; --wash:color-mix(in srgb, var(--c) 9%, white);
     position:absolute; z-index:1; width:var(--node-w); padding:13px 14px 12px; border:1px solid var(--line); border-radius:16px;
-    background:var(--card); color:var(--ink); box-shadow:0 1px 2px rgba(16,36,66,.08), 0 6px 18px rgba(16,36,66,.09);
+    background:linear-gradient(90deg, var(--card), var(--end)); color:var(--ink); box-shadow:0 1px 2px rgba(16,36,66,.08), 0 6px 18px rgba(16,36,66,.09);
     user-select:none; touch-action:none; transition:box-shadow .18s ease, transform .18s ease;
   }
-  .node.on-dark{ --card:var(--c); --ink:#fff; --soft:rgba(255,255,255,.8); --line:rgba(255,255,255,.24); --link:#cfe6ff; --wash:rgba(255,255,255,.16); }
+  .node.on-dark{ --ink:#fff; --soft:rgba(255,255,255,.8); --line:rgba(255,255,255,.24); --link:#cfe6ff; --wash:rgba(255,255,255,.16); }
+  /* Where the gradient ends: a darker shade of the background. Cards nobody
+     coloured run into a tint of their branch instead of into grey. */
+  .node{ --end:color-mix(in srgb, var(--card) 76%, black); }
+  @supports (color:oklch(from red l c h)){ .node.filled:not(.on-dark){ --end:oklch(from var(--card) calc(l * .83) calc(c * 1.3) h); } } /* light colours would turn grey with black */
+  .node:not(.filled, .on-dark){ --end:color-mix(in srgb, var(--b) 24%, white); }
+  .node.subtree:not(.filled, .on-dark){ --end:color-mix(in srgb, var(--b) 42%, white); }
+  .node.filled:not(.on-dark){ --soft:rgba(22,35,58,.86); }
+  .node.framed{ border:3px solid var(--c); }
   .node:hover{ z-index:20; box-shadow:0 2px 4px rgba(16,36,66,.1), 0 14px 32px rgba(16,36,66,.18); }
   .node.selected{ z-index:21; }
   .node .title{ display:flex; align-items:flex-start; gap:10px; font-size:15px; font-weight:600; line-height:1.3; }
@@ -980,10 +1000,13 @@
   .node .gap{ color:var(--ink); }
 
   /* Trees: the root and branches are solid, the stages inside them are tinted */
-  .node.subtree{ border-radius:20px; background:linear-gradient(150deg, color-mix(in srgb, var(--c) 13%, white), color-mix(in srgb, var(--c) 6%, white)); border-color:color-mix(in srgb, var(--c) 28%, white); }
+  .node.subtree{ transform-origin:0 0; border-radius:20px; }
+  .node.subtree:not(.on-dark){ --card:color-mix(in srgb, var(--b) 13%, white); }
+  .node.subtree:not(.framed){ border-color:color-mix(in srgb, var(--b) 28%, white); }
   .node.subtree strong{ letter-spacing:-.2px; }
-  .node.subtree.branch{ background:linear-gradient(150deg, var(--c), color-mix(in srgb, var(--c) 78%, black)); border-color:transparent; }
-  .node.subtree.root{ --c:#003168; background:linear-gradient(150deg, #0a4c93, #00254f); border-color:transparent; border-bottom:4px solid #fedf01; }
+  .node.subtree.branch:not(.framed){ border-color:transparent; }
+  .node.subtree.root{ --card:#0a4c93; border-bottom:4px solid #fedf01; }
+  .node.subtree.root:not(.framed){ border-color:transparent transparent #fedf01; }
   .aum-line{ margin-top:7px; font-size:13px; font-weight:600; color:#0a6243; }
   .aum-line.won{ color:var(--link); }
   .node.on-dark .aum-line{ color:#fff; }
@@ -991,8 +1014,9 @@
   /* A folded card looks like the top of a stack */
   .node.folded{ box-shadow:0 6px 0 -3px var(--card), 0 6px 0 -2px color-mix(in srgb, var(--c) 45%, white), 0 12px 0 -6px var(--card), 0 12px 0 -5px color-mix(in srgb, var(--c) 30%, white), 0 16px 26px rgba(16,36,66,.14); }
 
-  .node.dark-card{ background:#7a1015; border-color:transparent; }
-  .node.moved-card{ background:#ffe9a3; border-color:#e0b100; }
+  .node.dark-card{ --card:#7a1015; border-color:transparent; }
+  .node.moved-card{ box-shadow:0 0 0 4px #fedf01, 0 8px 22px rgba(16,36,66,.18); }
+  .node .chip.moved{ background:#fedf01; color:#13233b; }
   .node.task-done{ opacity:.62; } .node.task-done strong{ text-decoration:line-through; }
   .node.highlight{ border-color:var(--warning); animation:pulse 1.5s ease-in-out infinite; }
   .node.proxy-highlight{ border-color:var(--warning); }
@@ -1039,3 +1063,29 @@
   .warn{ color:#ffd479; }
   input[readonly]{ opacity:.7; }
   @media (prefers-reduced-motion:reduce){ .node, .node .actions{ transition:none; } .node.dragging{ transform:none; } }
+
+
+  /* ---------- Version 15.2 ---------- */
+  .gaps-window{ right:min(440px, calc(100vw - 440px)); width:min(430px,calc(100vw - 40px)); }
+  .gaps-window select{ width:100%; }
+  .swatchbtn.auto{ background:var(--panel-2); color:var(--text); font-size:11px; padding:0; border-color:var(--border); }
+  .role-row > select{ width:230px; }
+  .role-row > input[data-size]{ width:78px; }
+  .role-head{ color:var(--muted); font-size:12px; font-weight:600; }
+  .role-head > :nth-child(2){ width:230px; } .role-head > :nth-child(3), .role-head > :nth-child(4){ width:84px; } .role-head > :nth-child(5){ width:78px; }
+  .tint{ display:inline-flex; gap:4px; width:84px; align-items:center; }
+  .tint input{ width:46px; height:30px; padding:2px; border:1px solid var(--border); border-radius:6px; background:var(--panel-2); cursor:pointer; }
+  .tint.unset input{ opacity:.28; } .tint.unset button{ visibility:hidden; }
+  .tint .btn{ padding:2px 8px; }
+
+  /* Far out, the browser ran out of memory for layers: lines flickered and the
+     top bar went missing. So the map has no layer of its own (no will-change on
+     .stage), and far out its cards have no shadows or transitions. */
+  .far .node, .far .node .actions{ transition:none; }
+  .far .node:not(.moved-card, .drop-target, .drop-no, .dragging){ box-shadow:none; }
+  .far .node.highlight{ animation:none; }
+  .far .node:not(:hover, .selected) .actions{ display:none; }
+
+  /* The map stays in sight while its background and lines are being set */
+  #bgColorBackdrop{ background:none; backdrop-filter:none; justify-content:flex-end; align-items:flex-start; padding-top:170px; }
+  #bgColorBackdrop input[type=range]{ width:100%; padding:0; accent-color:var(--rbc-light-blue); }

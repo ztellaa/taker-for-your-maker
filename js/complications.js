@@ -219,6 +219,7 @@ window.Complications = (function() {
 
   function init() {
     box = dom.toolWindow;
+    window.Movable(box, '.aw-head');
     dom.complicationsBtn.onclick = show;
     box.addEventListener('click', function(e) { var b = e.target.closest('[data-c]'); if(b) act(b); });
   }

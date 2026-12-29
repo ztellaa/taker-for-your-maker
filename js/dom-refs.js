@@ -15,7 +15,6 @@ window.DOM = (function() {
     viewAnalyticsBtn: $('#viewAnalytics'),
 
     // Toolbar buttons
-    addRootBtn: $('#addRoot'),
     shortcutsBtn: $('#shortcutsBtn'),
     addChildBtn: $('#addChild'),
     editNodeBtn: $('#editNode'),
@@ -25,7 +24,6 @@ window.DOM = (function() {
     distributeBtn: $('#distributeBtn'),
     templateSelect: $('#templateSelect'),
     searchInput: $('#search'),
-    defaultOffsetInput: $('#defaultOffset'),
 
     // Zoom controls
     zoomInBtn: $('#zoomIn'),
@@ -81,7 +79,6 @@ window.DOM = (function() {
 
     // Mailing modal
     mailingBackdrop: $('#mailingBackdrop'),
-    mailingBtn: $('#mailingBtn'),
     audienceSel: $('#audience'),
     tagsFilter: $('#tagsFilter'),
     mailingPreview: $('#mailingPreview'),
@@ -116,6 +113,8 @@ window.DOM = (function() {
     bgColorBtn: $('#bgColorBtn'),
     bgColorPicker: $('#bgColorPicker'),
     bgColorHex: $('#bgColorHex'),
+    lineWidth: $('#lineWidth'),
+    lineFade: $('#lineFade'),
     bgColorPreview: $('#bgColorPreview'),
     clearBgColorBtn: $('#clearBgColor'),
     cancelBgColorBtn: $('#cancelBgColor'),
@@ -145,6 +144,7 @@ window.DOM = (function() {
     outlookFile: $('#outlookFile'),
     complicationsBtn: $('#complicationsBtn'),
     toolWindow: $('#toolWindow'),
+    gapsWindow: $('#gapsWindow'),
     selectionBar: $('#selectionBar'),
     settingsBtn: $('#settingsBtn'),
     muteBtn: $('#muteBtn'),

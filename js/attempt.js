@@ -27,6 +27,7 @@ window.Attempt = (function() {
       (target.h ? '<button class="btn small" type="button" data-a="gaps">Gaps (' + CRM.gapsOf(CRM.byId(target.h)).length + ')</button>' : '') +
       '<div class="aw-actions"><button class="btn" type="button" data-a="missed">Missed</button><button class="btn success" type="button" data-a="success">Success</button></div>';
     box.hidden = false;
+    window.Movable.fit(box);
   }
   function close() { box.hidden = true; target = null; }
 
@@ -123,8 +124,29 @@ window.Attempt = (function() {
     })(start);
   }
 
+  // One small burst with a soft pop, for a prospect who reaches Discovery
+  function pop(px, py) {
+    if(!CRM.cfg().muted) try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      audio.resume();
+      boom(audio.currentTime + 0.02, 0.22); tone(audio.currentTime + 0.05, 1047, 0.3, 0.07);
+    } catch(e) { console.error('Sound failed', e); }
+    if(matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    var c = document.createElement('canvas'), x = c.getContext('2d'), parts = [], colors = ['#fedf01', '#38bdf8', '#005daa', '#f59e0b'];
+    c.width = innerWidth; c.height = innerHeight; c.className = 'fireworks'; document.body.appendChild(c);
+    for(var i = 0; i < 46; i++) { var a = Math.PI * 2 * i / 46, v = 2 + Math.random() * 3.5; parts.push({x: px, y: py, vx: Math.cos(a) * v, vy: Math.sin(a) * v, l: 1, c: colors[i % 4]}); }
+    (function frame() {
+      x.clearRect(0, 0, c.width, c.height);
+      parts = parts.filter(function(p) { return p.l > 0; });
+      if(!parts.length) { c.remove(); return; }
+      parts.forEach(function(p) { p.x += p.vx; p.y += p.vy; p.vy += 0.05; p.vx *= 0.97; p.vy *= 0.98; p.l -= 0.02; x.globalAlpha = Math.max(0, p.l); x.fillStyle = p.c; x.beginPath(); x.arc(p.x, p.y, 2.6, 0, 7); x.fill(); });
+      requestAnimationFrame(frame);
+    })();
+  }
+
   function init() {
     box = window.DOM.attemptWindow;
+    window.Movable(box, '.aw-head');
     box.addEventListener('click', function(e) {
       var a = e.target.dataset && e.target.dataset.a;
       if(a === 'close') close();
@@ -133,7 +155,40 @@ window.Attempt = (function() {
       if(a === 'success') finish(true);
     });
   }
-  return {init: init, openHousehold: openHousehold, openClient: openClient, close: close, celebrate: celebrate, fireworks: fireworks};
+  return {init: init, openHousehold: openHousehold, openClient: openClient, close: close, celebrate: celebrate, fireworks: fireworks, pop: pop, household: function() { return box.hidden || !target ? null : target.h || null; }};
+})();
+
+// Drag a floating window by its heading. It stays where it was put, and its
+// heading never leaves the screen.
+window.Movable = (function() {
+  function at(win) { var t = (win.style.translate || '0px 0px').split(' ').map(parseFloat); return {x: t[0] || 0, y: t[1] || 0}; }
+  function place(win, x, y) {
+    var now = at(win), r = win.getBoundingClientRect(), left = r.left - now.x, top = r.top - now.y;
+    x = Math.min(innerWidth - 80 - left, Math.max(80 - r.width - left, x));
+    y = Math.min(innerHeight - 40 - top, Math.max(-top, y));
+    win.style.translate = x + 'px ' + y + 'px';
+  }
+  function make(win, handle) {
+    var drag = null;
+    win.classList.add('movable');
+    win.addEventListener('pointerdown', function(e) {
+      if(e.button !== 0 || !e.target.closest(handle) || e.target.closest('button, a, input, select, textarea')) return;
+      var p = at(win); drag = {x: e.clientX - p.x, y: e.clientY - p.y};
+      win.setPointerCapture(e.pointerId); e.preventDefault();
+    });
+    win.addEventListener('pointermove', function(e) { if(drag) place(win, e.clientX - drag.x, e.clientY - drag.y); });
+    ['pointerup', 'pointercancel'].forEach(function(k) { win.addEventListener(k, function() { drag = null; }); });
+  }
+  make.fit = function(win) { var p = at(win); if(p.x || p.y) place(win, p.x, p.y); };
+  // Put a window next to another one that is open, on the side with room
+  make.beside = function(win, other) {
+    if(other.hidden) { make.fit(win); return; }
+    var o = other.getBoundingClientRect(), r = win.getBoundingClientRect(), p = at(win);
+    var x = o.left - r.width - 12; if(x < 0 && o.right + 12 + r.width <= innerWidth) x = o.right + 12;
+    var y = Math.min(o.top, innerHeight - r.height - 12);
+    place(win, p.x + Math.max(0, x) - r.left, p.y + Math.max(0, y) - r.top);
+  };
+  return make;
 })();
 
 // A small general-purpose window used by roles, clients, imports, Cairn and settings.

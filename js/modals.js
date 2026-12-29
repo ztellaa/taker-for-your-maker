@@ -234,16 +234,23 @@ window.Modals = (function() {
     window.TouchTracker.showToast('Imported ' + rows.length + ' into "' + parent.title + '".');
   }
 
+  function openMailing() { // opened from Settings
+    refreshMailingPreview();
+    dom.mailingBackdrop.style.display = 'flex';
+    dom.mailingBackdrop.setAttribute('aria-hidden','false');
+  }
+
   // Settings: daily limit, blocks, holidays and sound
   function openSettings() {
     var c = window.CRM.cfg(), D = window.CrmConfig.Defaults;
     function num(k, label) { return '<div class="field"><label>' + label + '</label><input type="number" min="0" data-set="' + k + '" value="' + c[k] + '"></div>'; }
     window.Popup.open('Settings', '<div class="grid2">' + num('dailyMin', 'Attempts a day, the goal') + num('dailyCap', 'Attempts a day, at most') + num('newPerDay', 'New households a day (more start when the day is short of the goal)') + num('clientsMin', 'Clients a day, at least') + num('clientsMax', 'Clients a day, at most') +
-      num('recheckDays', 'Days before calling again after reaching someone') + num('darkEver', 'Dark after more than this many attempts') + num('redSinceSuccess', 'Counter turns red above') + '</div>' +
+      num('taskDueDays', 'Days until a new task is due') + num('recheckDays', 'Days before calling again after reaching someone') + num('darkEver', 'Dark after more than this many attempts') + num('redSinceSuccess', 'Counter turns red above') + '</div>' +
       '<h3>Call blocks</h3><div class="grid2">' + c.blocks.map(function(b, i) { return '<div class="field"><label>' + b.name + '</label><span class="block-times"><input type="time" data-bs="' + i + '" value="' + b.start + '"> to <input type="time" data-be="' + i + '" value="' + b.end + '"></span></div>'; }).join('') + '</div>' +
       '<div class="field"><label>Days off, one date a line (YYYY-MM-DD)</label><textarea rows="6" id="set_hol">' + c.holidays.join('\n') + '</textarea></div>' +
       '<div class="field"><label>Your firm\'s email domains, ignored in the Outlook import</label><input id="set_dom" value="' + utils.esc(c.ownDomains.join(', ')) + '"></div>' +
-      '<label class="check"><input type="checkbox" id="set_mute"' + (c.muted ? ' checked' : '') + '> Mute goal sounds</label>', [
+      '<label class="check"><input type="checkbox" id="set_mute"' + (c.muted ? ' checked' : '') + '> Mute goal sounds</label>' +
+      '<h3>Other tools</h3><button class="btn" type="button" id="set_mailing">Mailing list CSV</button> <button class="btn" type="button" id="set_newMap">Start a new, empty map</button>', [
       ['Preview fireworks', '', function() { window.Attempt.fireworks(4, 40); }],
       ['Reset to defaults', '', function() { window.UndoManager.capture('edit', {}); state.db.config = {}; done(); }],
       ['Cancel', '', window.Popup.close],
@@ -264,6 +271,8 @@ window.Modals = (function() {
         done();
       }]
     ]);
+    document.getElementById('set_mailing').onclick = function() { window.Popup.close(); openMailing(); };
+    document.getElementById('set_newMap').onclick = function() { window.Popup.close(); window.Events.newMap(); };
     function done() { window.Popup.close(); window.Storage.markDirty(); window.Render.renderMindMap(); window.Render.buildList(); showMute(); }
   }
   function showMute() { var m = window.CRM.cfg().muted; dom.muteBtn.textContent = m ? '🔇' : '🔊'; dom.muteBtn.title = m ? 'Goal sounds are off' : 'Goal sounds are on'; }
@@ -301,13 +310,6 @@ window.Modals = (function() {
       state.db.config.muted = !window.CRM.cfg().muted;
       window.Storage.markDirty();
       showMute();
-    };
-
-    // Mailing modal
-    dom.mailingBtn.onclick = function() {
-      refreshMailingPreview();
-      dom.mailingBackdrop.style.display = 'flex';
-      dom.mailingBackdrop.setAttribute('aria-hidden','false');
     };
 
     dom.closeMailingBtn.onclick = function() {

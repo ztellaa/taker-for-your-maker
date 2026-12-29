@@ -106,7 +106,10 @@ window.CardForms = (function() {
   }
   // Mismatch codes and the pairs that point to them (all of [a], any of [b])
   var PAIRS = [['X-1', /^W1-/, /^C-F1$/], ['X-2', /^W3-/, /^C-G[13]$/], ['X-3', /^W2-6$/, /^C-B3$/], ['X-4', /^W2-2$/, /^C-W1$/], ['X-5', /^W2-4$/, /^C-W[13]$/], ['X-6', /^W4-/, /^C-P[12]$/]];
-  function gapsChanged() {
+  function gapsChanged(root) {
+    root = root && root.querySelector ? root : area();
+    function q(s) { return root.querySelector(s); }
+    function qa(s) { return Array.from(root.querySelectorAll(s)); }
     var codes = qa('[data-slot]').map(function(s) { return s.value; });
     codes.forEach(function(c, i) {
       var g = C.Gaps.find(function(x) { return x.code === c; });
@@ -118,17 +121,18 @@ window.CardForms = (function() {
     q('#x_tip').hidden = !tips.length; q('#x_tip').textContent = 'These gaps together suggest ' + tips.join('; ');
   }
 
+  function sizeField(n) { return field('Size (%, 150 is normal)', '<input type="number" id="x_size" min="50" max="300" step="10" value="' + Math.round(nodeOps.scaleOf(n) * 100) + '">'); }
   function treeForm(n) {
-    if(n.isRoot) return '<p class="muted">This is the root. Trees directly under it can be given a role in the call plan.</p>';
+    if(n.isRoot) return '<div class="grid2">' + sizeField(n) + '</div><p class="muted">This is the root. Trees directly under it can be given a role in the call plan.</p>';
     var list = [['','Not labelled']].concat(C.Branches.map(function(b) { return ['branch:' + b.key, 'Branch: ' + b.name]; }))
       .concat(C.Stages.map(function(s) { return ['stage:' + s.key, (s.branch === 'coi' ? 'Stage: ' : 'Prospecting stage: ') + CRM.stageName(s.key)]; }));
-    return '<div class="grid2">' + field('Role in the call plan', '<select id="x_label">' + opts(list, n.label || '') + '</select>') + '</div><p class="muted">Everything inside this tree takes its role, unless a tree further in has its own. An unlabelled tree inside a labelled one follows it.</p><button class="btn small" type="button" data-bio="exportTree">Export JSON</button>';
+    return '<div class="grid2">' + field('Role in the call plan', '<select id="x_label">' + opts(list, n.label || '') + '</select>') + sizeField(n) + '</div><p class="muted">Everything inside this tree takes its role, unless a tree further in has its own. An unlabelled tree inside a labelled one follows it.</p><button class="btn small" type="button" data-bio="exportTree">Export JSON</button>';
   }
 
   function fill(node, o) {
     var t = node.template, a = area();
     a.innerHTML = t === 'Household' ? householdForm(node) : t === 'Note' ? noteForm(node, o) : t === 'Meeting' ? meetingForm(node) : t === 'Gaps' ? gapsForm(node) : t === 'Task' ? taskForm(node) : t === 'Sub-Tree' ? treeForm(node) : '';
-    if(q('[data-slot]')) { a.onchange = gapsChanged; gapsChanged(); } else a.onchange = null;
+    if(q('[data-slot]')) { a.onchange = function() { gapsChanged(); }; gapsChanged(); } else a.onchange = null;
     if(t === 'Note') {
       var tog = function() { q('#x_chWrap').style.display = q('[name=x_kind]:checked').value === 'contact' ? '' : 'none'; };
       qa('[name=x_kind]').forEach(function(r) { r.onchange = tog; }); tog();
@@ -156,9 +160,45 @@ window.CardForms = (function() {
     };
   }
   function commit() { window.Storage.markDirty(); window.Render.renderMindMap(); window.Render.buildList(); }
+  // The Gaps window. It isn't a modal: it sits beside the Attempt window, so
+  // notes and gaps can be filled in together. Changes are saved as they are made.
+  var gapsFor = null, gapsSeen = false;
   function openGaps(h) {
-    var g = nodeOps.getContactDescendants(h, 'Gaps')[0];
-    if(g) window.Editor.openEditor(g.id); else window.Editor.createAndEdit(h, 'Gaps');
+    var box = window.DOM.gapsWindow;
+    if(gapsFor && gapsFor !== h.id && !closeGaps()) return;
+    if(gapsFor === h.id) return;
+    gapsFor = h.id; gapsSeen = false;
+    box.innerHTML = '<div class="aw-head"><b>Gaps · ' + esc(CRM.displayName(h)) + '</b><button class="btn small" type="button" data-g="close" aria-label="Close">×</button></div>' + gapsForm(gapsCard(h) || {slots: []}) + '<p class="muted">Saved as you go.</p>';
+    gapsChanged(box);
+    box.hidden = false;
+    window.Movable.beside(box, window.DOM.attemptWindow);
+  }
+  // False when the same gap is picked twice, which can't be saved
+  function keepGaps(force) {
+    var box = window.DOM.gapsWindow, h = CRM.byId(gapsFor); if(!h) return true;
+    var slots = readSlots(box), seen = {}, once = slots.filter(function(s) { var first = !seen[s.code]; seen[s.code] = true; return first; });
+    if(once.length !== slots.length && !force) return false;
+    if(putGaps(h, once, function() { if(!gapsSeen) window.UndoManager.capture('edit', {nodeId: h.id}); gapsSeen = true; })) {
+      commit();
+      var b = window.DOM.attemptWindow.querySelector('[data-a=gaps]');
+      if(b && window.Attempt.household() === h.id) b.textContent = 'Gaps (' + once.length + ')';
+    }
+    return true;
+  }
+  function closeGaps(force) {
+    if(!gapsFor) return true;
+    if(!keepGaps(force)) { alert('The same gap is selected twice.'); return false; }
+    window.DOM.gapsWindow.hidden = true; gapsFor = null;
+    return true;
+  }
+  function init() {
+    var box = window.DOM.gapsWindow;
+    window.Movable(box, '.aw-head');
+    box.addEventListener('click', function(e) { if(e.target.dataset.g === 'close') closeGaps(); });
+    box.addEventListener('change', function() {
+      gapsChanged(box);
+      if(!keepGaps()) { var t = box.querySelector('#x_tip'); t.hidden = false; t.textContent = 'The same gap is selected twice. Change one of them to save.'; }
+    });
   }
   function exportTree(n) {
     var hs = []; nodeOps.bfs(n, function(x) { if(x.template === 'Household') hs.push(CRM.record(x)); });
@@ -201,15 +241,19 @@ window.CardForms = (function() {
     return null;
   }
 
-  function readSlots() { return qa('[data-slot]').map(function(s, i) { return s.value ? {code: s.value, text: q('[data-text="' + i + '"]').value.trim()} : null; }).filter(Boolean); }
+  function readSlots(root) { root = root || area(); return Array.from(root.querySelectorAll('[data-slot]')).map(function(s, i) { return s.value ? {code: s.value, text: root.querySelector('[data-text="' + i + '"]').value.trim()} : null; }).filter(Boolean); }
   // Gaps edited inside a note go to the household's Gaps card, made if needed
   function saveNoteGaps(h) {
-    if(!h || !q('[data-slot]')) return;
-    var g = gapsCard(h), slots = readSlots(), was = g ? g.slots.map(function(s) { return {code: s.code, text: s.text || ''}; }) : [];
-    if(JSON.stringify(slots) === JSON.stringify(was)) return;
+    if(h && q('[data-slot]')) putGaps(h, readSlots());
+  }
+  function putGaps(h, slots, before) {
+    var g = gapsCard(h), was = g ? g.slots.map(function(s) { return {code: s.code, text: s.text || ''}; }) : [];
+    if(JSON.stringify(slots) === JSON.stringify(was)) return false;
+    if(before) before();
     if(!g) { g = nodeOps.newNode('Gaps', 'Gaps', h); h.children.push(g); }
     g.slots = slots; g.updatedAt = CRM.stamp();
     CRM.invalidate();
+    return true;
   }
 
   function save(node, o, text) {
@@ -268,6 +312,7 @@ window.CardForms = (function() {
       node.slots = readSlots();
       node.updatedAt = CRM.stamp(); node.title = 'Gaps';
     }
+    if(t === 'Sub-Tree') { var pc = parseInt(q('#x_size').value, 10); if(pc > 0 && pc !== Math.round(nodeOps.scaleOf(node) * 100)) nodeOps.setScale(node, pc / 100); }
     if(t === 'Sub-Tree' && !node.isRoot) setRole(node, q('#x_label').value || null);
   }
   // Projects are things to do, so a tree with people in it can't be one
@@ -283,5 +328,5 @@ window.CardForms = (function() {
     n.revisions = n.revisions || [];
     n.revisions.push({text: n.notes, edited_at: CRM.stamp()}); n.notes = v;
   }
-  return {fill: fill, check: check, save: save, openGaps: openGaps, when: when, chName: chName, typeName: typeName, opts: opts, setRole: setRole};
+  return {init: init, closeGaps: closeGaps, fill: fill, check: check, save: save, openGaps: openGaps, when: when, chName: chName, typeName: typeName, opts: opts, setRole: setRole};
 })();

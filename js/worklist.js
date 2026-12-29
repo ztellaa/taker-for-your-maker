@@ -66,6 +66,7 @@ window.Worklist = (function() {
     CRM.invalidate();
     if(CRM.refresh() && !state.pristine) window.Storage.markDirty();
     building = false;
+    cheer(CRM.takeMoves());
     updateCount();
     renderNotice();
     if(!dom.listView.classList.contains('active')) return;
@@ -121,6 +122,18 @@ window.Worklist = (function() {
       }
     }
     dom.taskList.innerHTML = html;
+  }
+  // One small firework when a prospect reaches Discovery from an earlier stage
+  function cheer(moved) {
+    var up = moved.find(function(m) {
+      var from = CRM.stageDef(m.from);
+      return m.to === 'discovery' && !(from && (from.counts === 'won' || from.rank > 4));
+    });
+    if(!up) return;
+    var el = dom.mindmapView.classList.contains('active') && dom.nodeLayer.querySelector('.node[data-id="' + up.h.id + '"]'), r = el && el.getBoundingClientRect();
+    var x = r ? r.left + r.width / 2 : -1, y = r ? r.top + r.height / 2 : -1;
+    if(x < 0 || y < 0 || x > innerWidth || y > innerHeight) { x = innerWidth / 2; y = innerHeight / 3; }
+    window.Attempt.pop(x, y);
   }
   function taskRow(t) {
     var h = window.NodeOps.findParentContact(t.id), late = t.due && t.due < U.today() && t.status !== 'done' && t.status !== 'cancelled';
@@ -183,18 +196,33 @@ window.Worklist = (function() {
     rows.sort(function(a, b) { return ord.indexOf(a.n.id) - ord.indexOf(b.n.id); });
     var options = [['','Not labelled']].concat(C2.Branches.map(function(b) { return ['branch:' + b.key, b.name]; })).concat(C2.Stages.map(function(s) { return ['stage:' + s.key, (s.branch === 'coi' ? '' : 'Prospecting › ') + CRM.stageName(s.key)]; }));
     var un = CRM.unlabelled().map(function(x) { return x.node.id; });
-    window.Popup.open('Set tree roles', '<p class="muted">Pick what each of your trees is for. A tree inside another follows its parent unless you give it a role of its own. Trees without a role get no calls.</p><div class="roles">' + (rows.map(function(r) {
+    window.Popup.open('Set tree roles', '<p class="muted">Pick what each of your trees is for. A tree inside another follows its parent unless you give it a role or colours of its own. Trees without a role get no calls.<br>A colour set here covers every card in the tree, also cards you coloured one by one. A card moved to another tree takes the colours of that tree.</p><div class="roles"><div class="role-row role-head"><span class="grow">Tree</span><span>Role</span><span>Background</span><span>Frame</span><span>Size %</span></div>' + (rows.map(function(r) {
       var c = 0; window.NodeOps.bfs(r.n, function(x) { if(x.template === 'Household') c++; });
       var hint = r.n.label ? '' : suggest(r.n);
-      return '<div class="role-row' + (un.indexOf(r.n.id) !== -1 ? ' need' : '') + '" style="padding-left:' + (r.d - 1) * 20 + 'px"><span class="grow">' + esc(r.n.title) + ' <span class="muted">' + c + (hint ? ' · looks like ' + hint : '') + '</span></span><select data-role="' + r.n.id + '">' + window.CardForms.opts(options, r.n.label || '') + '</select></div>';
+      return '<div class="role-row' + (un.indexOf(r.n.id) !== -1 ? ' need' : '') + '" style="padding-left:' + (r.d - 1) * 20 + 'px"><span class="grow">' + esc(r.n.title) + ' <span class="muted">' + c + (hint ? ' · looks like ' + hint : '') + '</span></span><select data-role="' + r.n.id + '">' + window.CardForms.opts(options, r.n.label || '') + '</select>' + tint(r.n, 'bg', 'Background') + tint(r.n, 'frame', 'Frame') + '<input type="number" min="50" max="300" step="10" data-size="' + r.n.id + '" aria-label="Size of ' + esc(r.n.title) + ' in percent" value="' + Math.round(window.NodeOps.scaleOf(r.n) * 100) + '"></div>';
     }).join('') || '<p class="muted">No trees yet.</p>') + '</div>', [
       ['Add the missing trees', '', function() { window.UndoManager.capture('edit', {}); applyRoles(); CRM.addAllTrees(); changed(); openRoles(); }],
       ['Cancel', '', window.Popup.close],
       ['Save roles', 'accent', function() { window.UndoManager.capture('edit', {}); applyRoles(); changed(); window.Popup.close(); }]
-    ]);
+    ], true);
+    dom.popupBody.querySelector('.roles').oninput = function(e) { if(e.target.dataset.tint) e.target.closest('.tint').classList.remove('unset'); };
+    dom.popupBody.querySelector('.roles').onclick = function(e) { if(e.target.dataset.untint) e.target.closest('.tint').classList.add('unset'); };
+  }
+  // A colour input can't be empty, so .unset marks a tree without one of its own
+  function tint(n, key, name) {
+    var own = n.treeColor && n.treeColor[key], seen = own || CRM.treeColor(n)[key] || (key === 'bg' ? '#ffffff' : (CRM.placeUnder(n).branch || {color: '#475569'}).color);
+    return '<span class="tint' + (own ? '' : ' unset') + '"><input type="color" data-tint="' + key + '" data-id="' + n.id + '" aria-label="' + name + ' colour of ' + esc(n.title) + '" value="' + seen + '"><button class="btn small" type="button" data-untint="1" title="No colour of its own" aria-label="Clear">×</button></span>';
   }
   function inHousehold(n) { while((n = CRM.parentOf(n))) if(n.template === 'Household') return true; return false; }
-  function applyRoles() { document.querySelectorAll('[data-role]').forEach(function(s) { var n = CRM.byId(s.dataset.role); if(n && (n.label || '') !== s.value) window.CardForms.setRole(n, s.value || null); }); CRM.invalidate(); }
+  function applyRoles() { document.querySelectorAll('[data-role]').forEach(function(s) { var n = CRM.byId(s.dataset.role); if(n && (n.label || '') !== s.value) window.CardForms.setRole(n, s.value || null); });
+    document.querySelectorAll('[data-tint="bg"]').forEach(function(i) {
+      var n = CRM.byId(i.dataset.id), f = document.querySelector('[data-tint="frame"][data-id="' + i.dataset.id + '"]'); if(!n) return;
+      function get(x) { return x.closest('.tint').classList.contains('unset') ? null : x.value; }
+      CRM.setTreeColor(n, get(i), get(f));
+    });
+    document.querySelectorAll('[data-size]').forEach(function(i) { var n = CRM.byId(i.dataset.size), v = parseInt(i.value, 10); if(n && v > 0 && v !== Math.round(window.NodeOps.scaleOf(n) * 100)) window.NodeOps.setScale(n, v / 100); });
+    CRM.invalidate();
+  }
   function suggest(n) {
     var t = n.title.toLowerCase(), coi = 0, all = 0;
     if(/\bcois?\b|centre.?of.?influence|center.?of.?influence|referral/.test(t)) return 'COI';

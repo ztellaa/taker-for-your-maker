@@ -66,11 +66,27 @@ window.Editor = (function() {
   // Track selected background color
   var selectedBgColor = null;
 
+  // The colours on offer, and the card's own when it isn't one of them
+  function swatches(current) { return current && config.Palette.indexOf(current) === -1 ? config.Palette.concat(current) : config.Palette; }
+  function autoSwatch(box, current, clear) {
+    var b = document.createElement('button');
+    b.className = 'swatchbtn auto'; b.type = 'button'; b.textContent = 'Auto';
+    b.title = 'Use the colour of the tree this card is in';
+    b.setAttribute('aria-pressed', String(!current));
+    b.onclick = function() {
+      clear();
+      utils.$$('.swatchbtn', box).forEach(function(x) { x.setAttribute('aria-pressed', 'false'); });
+      b.setAttribute('aria-pressed', 'true');
+    };
+    box.appendChild(b);
+  }
+
   function buildPalette(current) {
     dom.colorPalette.innerHTML = '';
     state.selectedPaletteColor = null;
+    autoSwatch(dom.colorPalette, current, function() { state.selectedPaletteColor = null; });
 
-    config.Palette.forEach(function(hex) {
+    swatches(current).forEach(function(hex) {
       var b = document.createElement('button');
       b.className = 'swatchbtn';
       b.type = 'button';
@@ -94,25 +110,9 @@ window.Editor = (function() {
     dom.bgColorPalette.innerHTML = '';
     selectedBgColor = null;
 
-    // Add "none" option first (transparent/default)
-    var noneBtn = document.createElement('button');
-    noneBtn.className = 'swatchbtn';
-    noneBtn.type = 'button';
-    noneBtn.style.background = 'linear-gradient(135deg, #fff 45%, #ccc 45%, #ccc 55%, #fff 55%)';
-    noneBtn.title = 'Default (no background)';
-    noneBtn.setAttribute('aria-pressed', String(!current));
-    if(!current) selectedBgColor = null;
+    autoSwatch(dom.bgColorPalette, current, function() { selectedBgColor = null; });
 
-    noneBtn.onclick = function() {
-      selectedBgColor = null;
-      utils.$$('.swatchbtn', dom.bgColorPalette).forEach(function(x){
-        x.setAttribute('aria-pressed','false');
-      });
-      noneBtn.setAttribute('aria-pressed','true');
-    };
-    dom.bgColorPalette.appendChild(noneBtn);
-
-    config.Palette.forEach(function(hex) {
+    swatches(current).forEach(function(hex) {
       var b = document.createElement('button');
       b.className = 'swatchbtn';
       b.type = 'button';
@@ -232,7 +232,9 @@ window.Editor = (function() {
     dom.f_nextcontact.readOnly = true; // worked out by the CRM (CRM.nextContact)
     dom.f_nextcontact.value = utils.normalizeDate((node.fields && node.fields['Next Contact']) || '');
 
-    buildPalette(node.color);
+    window.CardForms.closeGaps(true); // so that two windows never edit the same gaps
+    var frameWas = window.CRM.pickedFrame(node);
+    buildPalette(frameWas);
     buildBgPalette(node.bgColor || null);
     dom.kvArea.innerHTML = '';
     var entries = Object.entries(node.fields||{}).filter(function(entry){
@@ -262,6 +264,7 @@ window.Editor = (function() {
     };
 
     dom.editorBackdrop.style.display = 'flex';
+    dom.editorBackdrop.querySelector('.modal').style.translate = ''; // back to the middle
     dom.editorBackdrop.setAttribute('aria-hidden','false');
     function performSave() {
       var problem = window.CardForms.check(node);
@@ -355,7 +358,10 @@ window.Editor = (function() {
       }
 
       nodeOps.ensureTags(node);
-      node.color = state.selectedPaletteColor || node.color;
+      if(state.selectedPaletteColor !== frameWas) {
+        if(state.selectedPaletteColor) { node.color = state.selectedPaletteColor; node.colorIsCustom = true; }
+        else window.CRM.clearFrame(node);
+      }
       node.bgColor = selectedBgColor || null;
 
       dom.editorBackdrop.style.display = 'none';
@@ -396,7 +402,7 @@ window.Editor = (function() {
     parent.collapsed = false;
     var names = {Household: 'New household', Note: 'Note', Task: 'New task', Meeting: 'Meeting', Gaps: 'Gaps', 'Sub-Tree': 'New tree'};
     var n = nodeOps.newNode(names[template] || template, template, parent);
-    if(template === 'Task') { n.status = 'open'; n.due = utils.advanceDate(utils.today(), Math.max(0, parseInt(dom.defaultOffsetInput.value || '7', 10))); }
+    if(template === 'Task') { n.status = 'open'; n.due = utils.advanceDate(utils.today(), window.CRM.cfg().taskDueDays); }
     parent.children.push(n);
     state.selectedId = n.id;
     window.Storage.markDirty();
@@ -407,6 +413,7 @@ window.Editor = (function() {
   }
 
   function init() {
+    window.Movable(dom.editorBackdrop.querySelector('.modal'), '#editorTitle');
     dom.addKVBtn.onclick = function() {
       return addKVRow();
     };
