@@ -1,0 +1,11 @@
+# Client data must never be committed. It lives in the CRM folder on Jon's computer.
+actual_database/
+test_database/
+backups/
+exports/
+imports/
+*.csv
+*.json
+!package.json
+cairn_exports.txt
+.DS_Store

@@ -17,19 +17,61 @@ window.NodeOps = (function() {
     n.fields['Tags'] = t.join(', ');
   }
 
-  // Where a new child of `parent` should land - directly below the lowest
-  // existing sibling, one gapY further down, at a fixed gapX from the
-  // parent. No randomness, and it looks at actual sibling positions rather
-  // than a naive child-count multiplier, so cards don't clump/scatter after
-  // siblings have been dragged around or auto-arranged. Same spacing
-  // convention as tidySubtree() (the "Arrange" function) for visual
-  // consistency between manual and auto-arranged layouts.
-  function nextChildPos(parent) {
+  // Height of a card on the map, or a typical one when it isn't drawn yet
+  var CARD_W = 260, GAP_X = 300, GAP_Y = 20, PER_COLUMN = 8;
+  function cardHeight(n) {
+    var el = document.querySelector('.node[data-id="' + n.id + '"]');
+    return (el && el.offsetHeight) || (n.template === 'Household' ? 200 : 110);
+  }
+  // Boxes of every card on show, except `card` and what sits under it
+  function boxes(card) {
+    var skip = new Set(), out = [], visible = getVisibleIds();
+    if(card) bfs(card, function(n) { skip.add(n.id); });
+    bfs(state.map, function(n) { if(n.pos && visible.has(n.id) && !skip.has(n.id)) out.push({x: n.pos.x, y: n.pos.y, h: cardHeight(n)}); });
+    return out;
+  }
+  function isFree(list, x, y, h) {
+    return !list.some(function(b) { return x < b.x + CARD_W + 10 && b.x < x + CARD_W + 10 && y < b.y + b.h + 10 && b.y < y + h + 10; });
+  }
+
+  // Where a card added to `parent` lands: the next place Arrange would give it.
+  // That is below the last card of its column, or in a new column once there
+  // are 8, and never on top of a card that is already there. Only the new card
+  // moves. `card` is the one being placed, when it exists already.
+  function nextChildPos(parent, card) {
     if(!parent || !parent.pos) return {x:0, y:0};
-    var gapX = 300, gapY = 100;
-    var siblingYs = (parent.children||[]).filter(function(c){ return c.pos; }).map(function(c){ return c.pos.y; });
-    var y = siblingYs.length ? Math.max.apply(null, siblingYs) + gapY : parent.pos.y;
-    return {x: parent.pos.x + gapX, y: y};
+    var sibs = (parent.children || []).filter(function(c) { return c.pos && c !== card; });
+    var h = card ? cardHeight(card) : 200, x = parent.pos.x + GAP_X, top = parent.pos.y, y = top, count = 0;
+    if(sibs.length) {
+      var last = sibs[sibs.length - 1], col = column(last);
+      if(!last.anchored) sibs.forEach(function(s) { var c = column(s); if(c.length > col.length) col = c; });
+      x = col[0].pos.x; count = col.length;
+      top = Math.min.apply(null, sibs.map(function(s) { return s.pos.y; }));
+      y = Math.max.apply(null, col.map(function(c) { return c.pos.y + cardHeight(c) + GAP_Y; }));
+    }
+    function column(s) { return sibs.filter(function(c) { return Math.abs(c.pos.x - s.pos.x) < 60; }); }
+    if(!state.map || parent.collapsed || !getVisibleIds().has(parent.id)) return count >= PER_COLUMN ? {x: x + GAP_X + 20, y: top} : {x: x, y: y};
+    var list = boxes(card);
+    if(count < PER_COLUMN && isFree(list, x, y, h)) return {x: x, y: y};
+    for(var k = 1; k <= 8; k++) {
+      for(var j = 0; j < PER_COLUMN; j++) {
+        var px = x + k * (GAP_X + 20), py = top + j * (h + GAP_Y);
+        if(isFree(list, px, py, h)) return {x: px, y: py};
+      }
+    }
+    while(!isFree(list, x, y, h)) y += 40;
+    return {x: x, y: y};
+  }
+
+  // A card dropped on top of another slides to the nearest free place
+  function settle(n) {
+    var list = boxes(n), h = cardHeight(n), best = null;
+    if(isFree(list, n.pos.x, n.pos.y, h)) return;
+    for(var dx = -640; dx <= 640; dx += 40) for(var dy = -800; dy <= 800; dy += 20) {
+      var d = dx * dx + dy * dy;
+      if((!best || d < best.d) && isFree(list, n.pos.x + dx, n.pos.y + dy, h)) best = {d: d, dx: dx, dy: dy};
+    }
+    if(best) bfs(n, function(x) { if(x.pos && (x === n || x.anchored || n.collapsed)) { x.pos.x += best.dx; x.pos.y += best.dy; } });
   }
 
   function newNode(title, tmpl, parent) {
@@ -37,21 +79,17 @@ window.NodeOps = (function() {
     if(tmpl===undefined) tmpl="";
     if(parent===undefined) parent=null;
 
-    var effective = tmpl || (parent && parent.template) || 'Contact';
+    var effective = tmpl || (parent && parent.template) || 'Household';
     var tFields = (config.Templates[effective] && config.Templates[effective].fields) ?
       (function(o){var c={}; for(var k in o){ if(Object.prototype.hasOwnProperty.call(o,k)) c[k]=o[k]; } return c;})(config.Templates[effective].fields) : {};
     if(!tFields['Tags']) tFields['Tags']='';
-    if(effective === 'Contact') {
-      tFields['Last Contact'] = utils.today();
-    }
-
     var color = (parent && parent.template==='Sub-Tree') ? (parent.color||defaultColorForTemplate(effective)) : defaultColorForTemplate(effective);
 
     // Set default status based on template
     var defaultStatus = '';
     if (effective === 'Task') {
-      defaultStatus = 'todo';
-    } else if (effective === 'Contact') {
+      defaultStatus = 'open';
+    } else if (effective === 'Household') {
       defaultStatus = 'A-tier';
     }
 
@@ -63,20 +101,21 @@ window.NodeOps = (function() {
       due: '',
       notes: '',
       fields: tFields,
-      freq: (effective === 'Contact') ? 'daily' : '',
+      freq: '',
       highlight: false,
       proxyHighlight: false,
       collapsed: false,
       color: color,
       colorIsCustom: false,
-      analyticsLogged: false,
-      lastTaskCompletedDate: '',
-      successful: false,
-      completionCounted: false,
-      anchored: false,
+      anchored: !!parent, // moves with its parent, like a card placed by Arrange
       children: [],
       pos: parent ? nextChildPos(parent) : {x:0,y:0}
     };
+
+    if(effective === 'Household') { node.people = []; node.crm = {createdAt: utils.today(), override: {}}; }
+    if(effective === 'Note') { node.kind = 'info'; node.channel = ''; node.at = window.CRM.stamp(); node.source = 'manual'; node.revisions = []; }
+    if(effective === 'Meeting') { node.status = 'scheduled'; node.mtype = 'call'; node.start = ''; node.end = ''; node.location = ''; node.source = 'manual'; }
+    if(effective === 'Gaps') { node.slots = []; }
 
     ensureTags(node);
 
@@ -143,24 +182,11 @@ window.NodeOps = (function() {
         var base = (p && p.pos) || {x:0,y:0};
         n.pos = {x:base.x+280, y:base.y+(p?p.children.indexOf(n)*100:0)};
       }
-      if(!n.color) n.color = defaultColorForTemplate(n.template||'Contact');
+      if(!n.color) n.color = defaultColorForTemplate(n.template||'Household');
       if(typeof n.collapsed!=='boolean') n.collapsed = false;
       if(typeof n.anchored!=='boolean') n.anchored = false;
       if(typeof n.proxyHighlight!=='boolean') n.proxyHighlight = false;
       if(n.freq==null) n.freq = '';
-
-      // Contact-specific field initialization
-      if(n.template==='Contact') {
-        n.fields['Email'] = n.fields['Email']||'';
-        n.fields['Cell Number'] = n.fields['Cell Number']||'';
-        n.fields['Lead Source'] = n.fields['Lead Source']||'';
-        n.fields['Birthday'] = n.fields['Birthday']||'';
-        n.fields['Employer'] = n.fields['Employer']||'';
-        n.fields['Salesforce'] = n.fields['Salesforce']||'';
-        n.fields['Last Contact'] = n.fields['Last Contact']||'';
-        n.fields['Next Contact'] = n.fields['Next Contact']||'';
-        n.fields['LinkedIn'] = n.fields['LinkedIn']||'';
-      }
 
       ensureTags(n);
     });
@@ -179,12 +205,15 @@ window.NodeOps = (function() {
       });
     }
 
-    var gapX = 300, gapY = 100;
+    var gapX = 300, gapY = 20;
     var maxPerColumn = 8;
     var start = depthOf(rootId);
     var origin = {x:root.pos.x, y:root.pos.y};
     var columnCounts = {};
     var columnOffsets = {};
+    var placed = [];
+    var columnY = {}; // next free height at each depth
+    function freeY(depth) { return columnY[depth] === undefined ? origin.y : columnY[depth]; }
 
     function getColumnOffset(depth) {
       if(columnOffsets[depth] === undefined) {
@@ -201,6 +230,7 @@ window.NodeOps = (function() {
       if(columnCounts[depth] >= maxPerColumn) {
         columnCounts[depth] = 0;
         columnOffsets[depth] = (columnOffsets[depth] || 0) + 1;
+        columnY[depth] = origin.y;
       }
     }
 
@@ -209,19 +239,21 @@ window.NodeOps = (function() {
       // Columns on same row (horizontal arrangement)
       n.pos.x = origin.x + (depth - start) * gapX + colOffset * (gapX + 20);
       n.pos.y = y;
+      columnY[depth] = y + cardHeight(n) + gapY;
+      placed.push(n);
       if(n !== root) n.anchored = true;
     }
 
     function place(n, depth) {
       if(n.collapsed) {
-        var baseY = origin.y + (columnCounts[depth] || 0) * gapY;
+        var baseY = freeY(depth);
         setPos(n, depth, baseY);
         incrementColumn(depth);
         return {top:n.pos.y, bottom:n.pos.y};
       }
 
       if(n.children.length===0) {
-        var y = origin.y + (columnCounts[depth] || 0) * gapY;
+        var y = freeY(depth);
         setPos(n, depth, y);
         incrementColumn(depth);
         return {top:y, bottom:y};
@@ -235,13 +267,16 @@ window.NodeOps = (function() {
       }
 
       var mid = (top+bottom)/2;
-      var y2 = Math.max(mid, origin.y + (columnCounts[depth] || 0) * gapY);
+      var y2 = Math.max(mid, freeY(depth));
       setPos(n, depth, y2);
       incrementColumn(depth);
       return {top:Math.min(top,y2), bottom:Math.max(bottom,y2)};
     }
 
     place(root, start);
+    // Keep the arranged card where it was, and centre its children on it
+    var dy = origin.y - root.pos.y;
+    placed.forEach(function(n){ n.pos.y += dy; });
   }
 
   function propagateProxyHighlights() {
@@ -277,33 +312,6 @@ window.NodeOps = (function() {
     return dues[0]||'';
   }
 
-  function cumulativeAUM(n) {
-    var total = 0;
-
-    function collectAUM(node) {
-      if(node.fields && node.fields.AUM) {
-        var aumVal = parseFloat(String(node.fields.AUM).replace(/[,$]/g, ''));
-        if(!isNaN(aumVal)) {
-          total += aumVal;
-        }
-      }
-
-      if(node.children) {
-        node.children.forEach(function(child) {
-          collectAUM(child);
-        });
-      }
-    }
-
-    if(n.children) {
-      n.children.forEach(function(child) {
-        collectAUM(child);
-      });
-    }
-
-    return total;
-  }
-
   function crumbsOf(id) {
     var out = [];
     (function dfs(n,path){
@@ -324,11 +332,22 @@ window.NodeOps = (function() {
     var parent = findNode(parentId).node;
     if(!parent) return;
 
-    var tmpl = window.DOM.templateSelect.value || parent.template || 'Contact';
+    var tmpl = window.DOM.templateSelect.value || parent.template || 'Household';
 
     // Default to Task for Contact, Account nodes when no template explicitly selected
-    if(!window.DOM.templateSelect.value && (parent.template==='Account'||parent.template==='Contact')) {
+    if(!window.DOM.templateSelect.value && parent.template==='Household') {
       tmpl = 'Task';
+    }
+
+    // One Gaps card per household, and only households hold these cards
+    var owner = parent.template==='Household' ? parent : findParentContact(parent.id);
+    if(['Gaps','Meeting','Note'].indexOf(tmpl)!==-1) {
+      if(!owner) { alert('Select a household first. A '+tmpl+' card belongs to a household.'); return; }
+      if(tmpl==='Gaps') {
+        var existing = getContactDescendants(owner,'Gaps')[0];
+        if(existing) { state.selectedId = existing.id; return existing.id; }
+      }
+      parent = owner;
     }
 
     var child = newNode(tmpl?tmpl:'New node', tmpl, parent);
@@ -336,8 +355,7 @@ window.NodeOps = (function() {
     // Set due date for Task nodes
     if(tmpl==='Task' && !child.due) {
       var days = Math.max(0, parseInt(window.DOM.defaultOffsetInput.value||'7',10));
-      var dt = new Date(Date.now()+days*86400000);
-      child.due = dt.toISOString().slice(0,10);
+      child.due = utils.advanceDate(utils.today(), days);
     }
 
     parent.children.push(child);
@@ -363,59 +381,31 @@ window.NodeOps = (function() {
 
   function deleteNodeCascade(id) {
     var found = findNode(id), node = found.node, parent = found.parent;
-    if(!node) return;
+    if(!node) return false;
 
-    var ok = window.confirm('Delete "'+node.title+'" and all of its children? This cannot be undone.');
-    if(!ok) return;
+    if(state.map.id===id) { alert('The root card can\'t be deleted.'); return false; }
+    var labelled = false;
+    bfs(node, function(n){ if(n.label) labelled = true; });
+    if(labelled) { alert('"'+node.title+'" has a role in the call plan, or holds a tree that does. Set its role to "Not labelled" first.'); return false; }
+
+    var ok = window.confirm('Delete "'+node.title+'" and all of its children? Ctrl+Z brings it back.');
+    if(!ok) return false;
 
     state.multiSelectedIds.clear();
-
-    if(state.map.id===id) {
-      state.map = newNode('Root','Contact',null);
-      state.map.pos = {x:0,y:0};
-      state.selectedId = state.map.id;
-    } else {
+    {
+      bfs(node, function(n){ if(n.template==='Note' && n.entryId) window.CRM.removeEntry(n.entryId); });
       parent.children = parent.children.filter(function(c){ return c.id!==id; });
       state.selectedId = parent.id;
     }
-  }
-
-  // Get available contact channels from parent Contact
-  function getAvailableChannels(taskNode) {
-    if(!taskNode || taskNode.template !== 'Task') {
-      return { call: true, email: true, linkedin: true }; // Default all enabled if not a task
-    }
-
-    // Find parent Contact (may be through Sub-Tree)
-    var taskInfo = findNode(taskNode.id);
-    var parent = taskInfo.parent;
-    var contact = null;
-
-    if(parent && parent.template === 'Contact') {
-      contact = parent;
-    } else if(parent && parent.template === 'Sub-Tree') {
-      var grandparent = findNode(parent.id).parent;
-      if(grandparent && grandparent.template === 'Contact') {
-        contact = grandparent;
-      }
-    }
-
-    if(!contact) {
-      return { call: true, email: true, linkedin: true }; // Default all enabled if no contact found
-    }
-
-    return {
-      call: !!(contact.fields['Cell Number'] || contact.fields['Phone'] || '').trim(),
-      email: !!(contact.fields['Email'] || '').trim(),
-      linkedin: !!(contact.fields['LinkedIn'] || contact.fields['Salesforce'] || '').trim()
-    };
+    window.CRM.invalidate();
+    return true;
   }
 
   // Find parent Contact for a node (traverses through Sub-Trees)
   function findParentContact(nodeId) {
     var current = findNode(nodeId);
     while(current.parent) {
-      if(current.parent.template === 'Contact') {
+      if(current.parent.template === 'Household') {
         return current.parent;
       }
       current = findNode(current.parent.id);
@@ -425,7 +415,7 @@ window.NodeOps = (function() {
 
   // Get all descendant nodes of a specific template type for a Contact (including Sub-Trees)
   function getContactDescendants(contactNode, templateType) {
-    if(!contactNode || contactNode.template !== 'Contact') return [];
+    if(!contactNode || contactNode.template !== 'Household') return [];
     var results = [];
     bfs(contactNode, function(n) {
       if(n.template === templateType) {
@@ -440,137 +430,11 @@ window.NodeOps = (function() {
     return getContactDescendants(contactNode, 'Task');
   }
 
-  // The soonest-due not-done Task under a Contact (any depth), or null if
-  // there isn't one. Since it's the soonest, if it's overdue then every
-  // open Task is overdue too - "is anything overdue" and "what's next" are
-  // both answered by this same lookup.
-  function getContactNextOpenTask(contactNode) {
-    var openTasks = getContactTasks(contactNode).filter(function(t) {
-      return t.status !== 'done' && t.due;
-    });
-    if(!openTasks.length) return null;
-    openTasks.sort(function(a, b) { return a.due < b.due ? -1 : (a.due > b.due ? 1 : 0); });
-    return openTasks[0];
-  }
-
-  // "Rotting" - Contact frame color interpolates green (<=2wk since Last
-  // Contact) to red (>=~4mo). No Last Contact at all is treated as most-rotten.
-  // An overdue open Task forces full rot regardless of Last Contact recency.
-  function getContactRotColor(contact) {
-    var last = contact && contact.fields && contact.fields['Last Contact'];
-    var days = last ? utils.daysBetween(last, utils.today()) : Infinity;
-
-    var openTask = getContactNextOpenTask(contact);
-    if(openTask && openTask.due < utils.today()) {
-      days = Infinity;
-    }
-
-    var t = utils.clamp((days - 14) / (120 - 14), 0, 1);
-    return {color: utils.lerpColor('#10b981', '#ef4444', t), days: days};
-  }
-
-  // Apply the side effects of a Task being completed: stamp the parent
-  // Contact's Last Contact (drives "rotting"), and if the Task was marked
-  // successful (see the "Success!" editor button), stamp
-  // lastTaskCompletedDate (drives the temporary green card background) - a
-  // non-successful completion has no Contact-level visual effect at all.
-  // Also logs to Analytics once if a Channel is set. The
-  // completionCounted/analyticsLogged guards make this idempotent - safe to
-  // call on every Task save, not just the first time it's marked done.
-  function applyTaskCompletion(taskNode) {
-    if(!taskNode || taskNode.template !== 'Task' || taskNode.status !== 'done') return;
-
-    var contact = findParentContact(taskNode.id);
-    if(contact) {
-      contact.fields['Last Contact'] = utils.today();
-
-      if(!taskNode.completionCounted) {
-        if(taskNode.successful) {
-          contact.lastTaskCompletedDate = utils.today();
-        }
-        taskNode.completionCounted = true;
-      }
-    }
-
-    if(taskNode.fields && taskNode.fields['Channel'] && !taskNode.analyticsLogged) {
-      if(window.Analytics && window.Analytics.recordTouch) {
-        window.Analytics.recordTouch(taskNode.fields['Channel']);
-      }
-      taskNode.analyticsLogged = true;
-    }
-  }
-
-  // True if a Task under this Contact completed today or yesterday - drives
-  // a temporary green card background (see render.js) separate from the
-  // border-based "rotting" indicator.
-  function isRecentlyCompleted(contact) {
-    var d = contact && contact.lastTaskCompletedDate;
-    if(!d) return false;
-    return utils.daysBetween(d, utils.today()) <= 1;
-  }
-
-  // Roll up Note content to parent Contact's Notes field
-  function rollUpNote(noteNode) {
-    if(!noteNode || noteNode.template !== 'Note') return;
-
-    var contact = findParentContact(noteNode.id);
-    if(!contact) return;
-
-    var timestamp = new Date().toLocaleString();
-    var noteContent = noteNode.notes || noteNode.title || '';
-    var rollUpText = timestamp + ': ' + noteContent;
-
-    contact.notes = (contact.notes || '') + rollUpText + '\n\n';
-  }
-
-  // Legacy function - kept for compatibility but simplified
-  function onStatusChange(n) {
-    // No longer auto-creates recurring tasks - that behavior is removed
-  }
-
-  // Find or create Task under Contact node
-  function findOrCreateTask(contactNode) {
-    if(!contactNode) return null;
-
-    // Look for existing Task in Tasks Sub-Tree first
-    var tasksTree = contactNode.children.find(function(c) {
-      return c.template === 'Sub-Tree' && /^Tasks$/i.test(c.title);
-    });
-
-    if(tasksTree) {
-      var existingTask = tasksTree.children.find(function(c) {
-        return c.template === 'Task' && c.status !== 'done';
-      });
-      if(existingTask) return existingTask;
-    }
-
-    // Look for direct Task child
-    var directTask = contactNode.children.find(function(c) {
-      return c.template === 'Task' && c.status !== 'done';
-    });
-    if(directTask) return directTask;
-
-    // No Task found, create one with due date based on Contact Frequency
-    var offset = utils.freqToDays(contactNode.freq) ||
-                 parseInt(window.DOM.defaultOffsetInput.value) || 7;
-    var dueDate = utils.advanceDate(utils.today(), offset);
-
-    var task = newNode('Next contact', 'Task', tasksTree || contactNode);
-    task.due = dueDate;
-    task.status = 'todo';
-
-    if(tasksTree) {
-      tasksTree.children.push(task);
-    } else {
-      contactNode.children.push(task);
-    }
-
-    return task;
-  }
-
   // Public API
   return {
     newNode: newNode,
+    nextChildPos: nextChildPos,
+    settle: settle,
     bfs: bfs,
     findNode: findNode,
     getVisibleIds: getVisibleIds,
@@ -580,7 +444,6 @@ window.NodeOps = (function() {
     tidySubtree: tidySubtree,
     propagateProxyHighlights: propagateProxyHighlights,
     nextDueForCard: nextDueForCard,
-    cumulativeAUM: cumulativeAUM,
     crumbsOf: crumbsOf,
     ensureTags: ensureTags,
     defaultColorForTemplate: defaultColorForTemplate,
@@ -588,16 +451,8 @@ window.NodeOps = (function() {
     toggleHighlightCascade: toggleHighlightCascade,
     toggleFold: toggleFold,
     deleteNodeCascade: deleteNodeCascade,
-    onStatusChange: onStatusChange,
-    findOrCreateTask: findOrCreateTask,
-    getAvailableChannels: getAvailableChannels,
     findParentContact: findParentContact,
-    getContactRotColor: getContactRotColor,
-    isRecentlyCompleted: isRecentlyCompleted,
-    applyTaskCompletion: applyTaskCompletion,
-    rollUpNote: rollUpNote,
     getContactDescendants: getContactDescendants,
-    getContactTasks: getContactTasks,
-    getContactNextOpenTask: getContactNextOpenTask
+    getContactTasks: getContactTasks
   };
 })();

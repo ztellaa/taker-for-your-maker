@@ -2,7 +2,7 @@
 window.Validation = (function() {
   // Rule definitions by template and field
   var Rules = {
-    'Client': {
+    'Household': {
       'Email': {
         type: 'email',
         required: false,
@@ -28,70 +28,17 @@ window.Validation = (function() {
         type: 'phone',
         format: 'XXX XXX XXXX',
         required: false,
-        message: 'Phone format: 403 299 5029'
+        message: 'Use a 10-digit phone number, such as 403 299 5029'
+      },
+      'Phone': {
+        type: 'phone',
+        required: false,
+        message: 'Use a 10-digit phone number, such as 403 299 5029'
       },
       'AUM': {
         type: 'currency',
         required: false,
         message: 'Must be a valid number'
-      }
-    },
-    'COI': {
-      'Email': {
-        type: 'email',
-        required: false,
-        message: 'Invalid email format'
-      },
-      'Birthday': {
-        type: 'pastDate',
-        required: false,
-        message: 'Birthday cannot be in the future'
-      },
-      'Last Contact': {
-        type: 'pastOrTodayDate',
-        required: false,
-        message: 'Last Contact cannot be in the future'
-      },
-      'Next Contact': {
-        type: 'dateRange',
-        after: 'Last Contact',
-        required: false,
-        message: 'Next Contact must be after Last Contact'
-      },
-      'Cell Number': {
-        type: 'phone',
-        format: 'XXX XXX XXXX',
-        required: false,
-        message: 'Phone format: 403 299 5029'
-      }
-    },
-    'Opportunity': {
-      'Email': {
-        type: 'email',
-        required: false,
-        message: 'Invalid email format'
-      },
-      'Birthday': {
-        type: 'pastDate',
-        required: false,
-        message: 'Birthday cannot be in the future'
-      },
-      'Last Contact': {
-        type: 'pastOrTodayDate',
-        required: false,
-        message: 'Last Contact cannot be in the future'
-      },
-      'Next Contact': {
-        type: 'dateRange',
-        after: 'Last Contact',
-        required: false,
-        message: 'Next Contact must be after Last Contact'
-      },
-      'Cell Number': {
-        type: 'phone',
-        format: 'XXX XXX XXXX',
-        required: false,
-        message: 'Phone format: 403 299 5029'
       }
     }
   };
@@ -105,10 +52,10 @@ window.Validation = (function() {
     },
 
     phone: function(value, rule) {
-      // Format: "403 299 5029" (3 digits, space, 3 digits, space, 4 digits)
+      // Any punctuation, 10 digits (or 11 starting with 1), extension allowed
       if (!value) return true;
-      var re = /^\d{3} \d{3} \d{4}$/;
-      return re.test(value.trim());
+      var digits = value.replace(/(?:ext\.?|x)\s*\d+$/i, '').replace(/\D/g, '');
+      return digits.length === 10 || (digits.length === 11 && digits[0] === '1');
     },
 
     pastDate: function(value) {
@@ -137,7 +84,7 @@ window.Validation = (function() {
     currency: function(value) {
       if (!value) return true;
       var cleaned = String(value).replace(/[,$]/g, '');
-      return !isNaN(parseFloat(cleaned));
+      return /^\s*\d*\.?\d+\s*(k|m|mm)?\s*$/i.test(cleaned);
     }
   };
 

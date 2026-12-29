@@ -85,6 +85,8 @@ window.Utils = {
       inprogress:'In progress',
       blocked:'Blocked',
       done:'Done',
+      open:'Open',
+      cancelled:'Cancelled',
       'A-tier':'A-tier',
       'B-tier':'B-tier',
       'C-tier':'C-tier',
@@ -155,27 +157,33 @@ window.Utils = {
     return s;
   },
 
-  // Get today's date in ISO format
-  today: function() {
-    return new Date().toISOString().slice(0,10);
+  // Current date and time in Calgary, whatever the computer's own time zone.
+  // Returns {date:'YYYY-MM-DD', time:'HH:MM'}.
+  calgaryNow: function() {
+    var p = {};
+    new Intl.DateTimeFormat('en-CA', {timeZone:'America/Edmonton', year:'numeric', month:'2-digit', day:'2-digit',
+      hour:'2-digit', minute:'2-digit', hourCycle:'h23'}).formatToParts(new Date()).forEach(function(x) { p[x.type] = x.value; });
+    return {date: p.year+'-'+p.month+'-'+p.day, time: p.hour+':'+p.minute};
   },
 
-  // Advance date by number of days
+  // Today's date in Calgary, ISO format
+  today: function() {
+    return this.calgaryNow().date;
+  },
+
+  // Advance an ISO date by a number of days (calendar arithmetic, no time zones)
   advanceDate: function(ymd, days) {
-    try {
-      var d = new Date(ymd+'T00:00:00');
-      d.setDate(d.getDate()+days);
-      return d.toISOString().slice(0,10);
-    } catch(e) {
-      return ymd;
-    }
+    var d = new Date(ymd+'T00:00:00Z');
+    if(isNaN(d)) return ymd;
+    d.setUTCDate(d.getUTCDate()+days);
+    return d.toISOString().slice(0,10);
   },
 
   // Whole days between two ISO (YYYY-MM-DD) dates, b - a
   daysBetween: function(a, b) {
     try {
-      var da = new Date(a+'T00:00:00');
-      var db = new Date(b+'T00:00:00');
+      var da = new Date(a+'T00:00:00Z');
+      var db = new Date(b+'T00:00:00Z');
       return Math.round((db-da)/86400000);
     } catch(e) {
       return 0;
@@ -229,6 +237,18 @@ window.Utils = {
     }
 
     return rows.filter(function(r) { return !(r.length === 1 && r[0].trim() === ''); });
+  },
+
+  // Clickable phone number and email. Extensions are shown but not dialled.
+  phoneLink: function(s) {
+    s = String(s || '').trim();
+    var d = s.replace(/(?:ext\.?|x)\s*\d+$/i, '').replace(/\D/g, '');
+    if(!s) return '';
+    return d.length < 7 ? this.esc(s) : '<a href="tel:' + (d.length === 10 ? '+1' + d : (d.length === 11 && d[0] === '1' ? '+' : '') + d) + '">' + this.esc(s) + '</a>';
+  },
+  emailLink: function(s) {
+    s = String(s || '').trim();
+    return s ? '<a href="mailto:' + this.esc(encodeURIComponent(s).replace(/%40/g, '@')) + '">' + this.esc(s) + '</a>' : '';
   },
 
   // Convert frequency to days

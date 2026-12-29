@@ -3,44 +3,47 @@ window.AppConfig = {
   // RBC-themed color palette for nodes
   Palette: ['#003168','#005daa','#0073cc','#10b981','#f59e0b','#8b5cf6','#ef4444','#38bdf8','#60a5fa','#3b82f6','#34d399','#fbbf24','#a78bfa','#f87171','#93c5fd','#86efac'],
 
-  // Template default colors (for node backgrounds)
+  // Default frame colour of a new card
   TemplateDefaultsColor: {
-    'Contact':'#003168',    // RBC Blue (unified from Client/COI/Opportunity)
-    'Account':'#10b981',    // Green
-    'Task':'#f59e0b',       // Orange
-    'Note':'#38bdf8',       // Light Blue
-    'Sub-Tree':'#0073cc'    // Dark Blue
+    'Household':'#003168',
+    'Task':'#f59e0b',
+    'Note':'#38bdf8',
+    'Gaps':'#ef4444',
+    'Meeting':'#8b5cf6',
+    'Sub-Tree':'#0073cc'
   },
 
-  // Standardized template chip colors (different from node colors)
+  // Colour of the type chip on each card
   TemplateChipColors: {
-    'Contact':'#003168',    // RBC Blue
-    'Account':'#10b981',    // Green
-    'Task':'#f59e0b',       // Orange
-    'Note':'#06b6d4',       // Cyan
-    'Sub-Tree':'#6366f1'    // Indigo
+    'Household':'#003168',
+    'Task':'#f59e0b',
+    'Note':'#06b6d4',
+    'Gaps':'#ef4444',
+    'Meeting':'#8b5cf6',
+    'Sub-Tree':'#6366f1'
   },
 
   // Default directory hint for folder-backed persistence (see js/file-persistence.js)
   CrmFolderHint: 'C:\\Users\\591556352\\Local\\CRM\\actual_database',
 
-  // Template definitions with fields and custom display functions
+  // Record fields of each card type, and what its card shows on the map
   Templates: {
-    'Contact': {
-      // Unified template combining Client, COI, and Opportunity fields
+    'Household': {
+      // The first person's details, plus everything about the household that
+      // has no control of its own. More people live in node.people.
       fields: {
-        'Client ID':'',
         'First Name':'',
         'Last Name':'',
         'Email':'',
         'Cell Number':'',
-        'LinkedIn':'',
-        'Lead Source':'',
-        'Birthday':'',
-        'Employer':'',
         'Phone':'',
-        'Risk':'Moderate',
+        'LinkedIn':'',
         'AUM':'',
+        'Birthday':'',
+        'Occupation':'',
+        'Employer':'',
+        'Lead Source':'',
+        'Risk':'Moderate',
         'Business Type':'',
         'Last Contact':'',
         'Next Contact':'',
@@ -48,72 +51,48 @@ window.AppConfig = {
         'Salesforce':'',
         'Tags':''
       },
-      // Custom display - title from name, show only Email/LinkedIn/Cell
       show: function(n) {
-        var firstName = (n.fields && n.fields['First Name']) || '';
-        var lastName = (n.fields && n.fields['Last Name']) || '';
-        var displayTitle = (firstName + ' ' + lastName).trim() || n.title || 'Contact';
-
-        var contactInfo = [];
-        var email = (n.fields && n.fields['Email']) || '';
-        var cellNumber = (n.fields && n.fields['Cell Number']) || '';
-        var linkedIn = (n.fields && n.fields['LinkedIn']) || '';
-
-        // Email as mailto link (opens in new tab/window)
-        if(email) {
-          contactInfo.push('<a href="mailto:' + window.Utils.esc(email) + '" target="_blank" rel="noopener" style="color:#0073cc;text-decoration:none">📧 ' + window.Utils.esc(email) + '</a>');
-        }
-        if(cellNumber) contactInfo.push('<span>📞 ' + window.Utils.esc(cellNumber) + '</span>');
-        if(linkedIn && /^https?:\/\//i.test(linkedIn)) {
-          contactInfo.push('<a href="' + window.Utils.esc(linkedIn) + '" target="_blank" rel="noopener" style="color:#0073cc;text-decoration:none">💼 LinkedIn</a>');
-        } else if(linkedIn) {
-          contactInfo.push('<span>💼 ' + window.Utils.esc(linkedIn) + '</span>');
-        }
-
-        var contactHtml = contactInfo.length ?
-          '<div style="margin-top:6px;font-size:13px;color:#d2d7e2;display:flex;flex-direction:column;gap:2px">' + contactInfo.join('') + '</div>' : '';
-
-        return '<strong>' + window.Utils.esc(displayTitle) + '</strong>' + contactHtml;
-      }
-    },
-    'Account': {
-      fields: {
-        'Account #':'',
-        'Type':'RRSP',
-        'Institution':'',
-        'Holdings':'',
-        'Cash':'',
-        'Custodian':'',
-        'Tags':''
+        var U = window.Utils, CRM = window.CRM, esc = U.esc, info = [], ps = CRM.people(n);
+        ps.forEach(function(p) {
+          var who = ps.length > 1 && p.first ? '<span class="muted">' + esc(p.first) + '</span> ' : '';
+          if(p.email) info.push('<div>' + who + U.emailLink(p.email) + '</div>');
+          if(p.cell || p.phone) info.push('<div>' + who + U.phoneLink(p.cell || p.phone) + '</div>');
+        });
+        return '<strong>' + esc(CRM.displayName(n)) + '</strong>' + (info.length ? '<div class="contact-info">' + info.join('') + '</div>' : '');
       }
     },
     'Task': {
-      fields: {'Tags':'', 'Channel':''},
-      show: function(n) {
-        return '<strong>'+window.Utils.esc(n.title)+'</strong>'+(n.due?'<div>Due: '+window.Utils.formatDateDisplay(n.due)+'</div>':'');
-      }
+      fields: {'Tags':''}
     },
     'Note': {
       fields: {'Tags':''},
       show: function(n) {
-        return '<strong>'+window.Utils.esc(n.title)+'</strong>'+(n.notes?('<div style="margin-top:6px;color:#d2d7e2">'+window.Utils.esc(n.notes)+'</div>'):'');
+        var esc = window.Utils.esc, t = n.notes || '';
+        return '<strong>' + esc(n.title) + '</strong>' + (t && t !== n.title ? '<div class="card-text">' + esc(t.slice(0, 280)) + (t.length > 280 ? '…' : '') + '</div>' : '');
+      }
+    },
+    'Gaps': {
+      fields: {'Tags':''},
+      show: function(n) {
+        var esc = window.Utils.esc, h = window.NodeOps.findParentContact(n.id), list = h ? window.CRM.gapsOf(h) : [];
+        return '<strong>Gaps</strong><div class="card-text">' + (list.map(function(g) { return '<div class="gap ' + g.priority + '"><b>' + g.code + '</b> ' + esc(g.name) + '</div>'; }).join('') || 'None selected') + '</div>';
+      }
+    },
+    'Meeting': {
+      fields: {'Tags':''},
+      show: function(n) {
+        var F = window.CardForms, type = F.typeName(n.mtype);
+        return '<strong>' + window.Utils.esc(n.title || type) + '</strong><div class="card-text">' + (n.title && n.title !== type ? window.Utils.esc(type) + ' · ' : '') + F.when(n.start) + (n.location ? ' · ' + window.Utils.esc(n.location) : '') + '</div>';
       }
     },
     'Sub-Tree': {
       fields: {'Tags':''},
       show: function(n, depth) {
-        var size = Math.max(16, 28-depth*2);
-        var note = n.notes?('<div style="margin-top:6px;color:#d2d7e2">'+window.Utils.esc(n.notes)+'</div>'):'';
-
-        // Calculate and display Potential AUM
-        var potentialAUM = window.NodeOps ? window.NodeOps.cumulativeAUM(n) : 0;
-        var aumDisplay = '';
-        if(potentialAUM > 0) {
-          var formatted = '$' + potentialAUM.toLocaleString('en-US', {minimumFractionDigits: 0, maximumFractionDigits: 0});
-          aumDisplay = '<div style="margin-top:8px;padding:4px 8px;background:rgba(16,185,129,0.15);border:1px solid #10b981;border-radius:4px;color:#10b981;font-size:13px;font-weight:600">Potential AUM: ' + formatted + '</div>';
-        }
-
-        return '<strong style="font-size:'+size+'px;display:block;line-height:1.1">'+window.Utils.esc(n.title)+'</strong>'+note+aumDisplay;
+        var esc = window.Utils.esc, t = window.CRM.totals(n), money = function(x) { return '$' + Math.round(x).toLocaleString('en-CA'); };
+        return '<strong style="font-size:' + Math.max(15, 26 - depth * 4) + 'px;display:block;line-height:1.1">' + esc(n.title) + '</strong>' +
+          (n.notes ? '<div class="card-text">' + esc(n.notes) + '</div>' : '') +
+          (t.potential ? '<div class="aum-line">Potential AUM: ' + money(t.potential) + (t.large ? ' (large: ' + money(t.large) + ')' : '') + '</div>' : '') +
+          (t.won ? '<div class="aum-line won">Won Clients AUM: ' + money(t.won) + '</div>' : '');
       }
     }
   }

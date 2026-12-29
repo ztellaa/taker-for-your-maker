@@ -6,59 +6,60 @@ window.Events = (function() {
   var nodeOps = window.NodeOps;
 
   // View toggles
-  function switchToMind() {
-    dom.viewMindBtn.classList.add('active');
-    dom.viewListBtn.classList.remove('active');
-    dom.viewAnalyticsBtn.classList.remove('active');
-    dom.mindmapView.classList.add('active');
-    dom.listView.classList.remove('active');
-    dom.analyticsView.classList.remove('active');
+  function show(which) {
+    [['viewMindBtn','mindmapView'],['viewListBtn','listView'],['viewAnalyticsBtn','analyticsView']].forEach(function(v) {
+      dom[v[0]].classList.toggle('active', v[1] === which);
+      dom[v[1]].classList.toggle('active', v[1] === which);
+    });
+  }
+  function switchToMind() { show('mindmapView'); }
+  function switchToList() { show('listView'); window.Render.buildList(); }
+  function switchToAnalytics() { show('analyticsView'); window.Scorecard.build(); }
+
+  // The household a card belongs to: itself, or the one above it
+  function selectedHousehold() {
+    var n = state.selectedId && nodeOps.findNode(state.selectedId).node;
+    if(!n) return null;
+    return n.template === 'Household' ? n : nodeOps.findParentContact(n.id);
   }
 
-  function switchToList() {
-    dom.viewListBtn.classList.add('active');
-    dom.viewMindBtn.classList.remove('active');
-    dom.viewAnalyticsBtn.classList.remove('active');
-    dom.listView.classList.add('active');
-    dom.mindmapView.classList.remove('active');
-    dom.analyticsView.classList.remove('active');
-    state.listFilter = 'now';
-    utils.$('#statusFilters .btn').forEach(function(b) {
-      b.classList.toggle('active', b.dataset.filter==='now');
-    });
+  function refresh() {
+    window.Storage.markDirty();
+    window.Render.renderMindMap();
     window.Render.buildList();
   }
 
-  function switchToAnalytics() {
-    dom.viewAnalyticsBtn.classList.add('active');
-    dom.viewMindBtn.classList.remove('active');
-    dom.viewListBtn.classList.remove('active');
-    dom.analyticsView.classList.add('active');
-    dom.mindmapView.classList.remove('active');
-    dom.listView.classList.remove('active');
-    updateAnalyticsView();
+  function removeCard(id) {
+    var node = nodeOps.findNode(id).node;
+    window.UndoManager.capture('delete', {nodeId: id, title: node ? node.title : ''});
+    if(nodeOps.deleteNodeCascade(id)) refresh(); else window.UndoManager.discard();
   }
 
-  function updateAnalyticsView() {
-    var totals = window.Analytics.getCurrentWeekTotals();
-    var averages = window.Analytics.getAllTimeAverages();
-    var weekKey = window.Analytics.getCurrentWeekKey();
+  // Add a card of the chosen type. Every type but a plain tree opens its form.
+  function addCard(parentId, template) {
+    var parent = nodeOps.findNode(parentId).node;
+    if(!parent) return;
+    var owner = parent.template === 'Household' ? parent : nodeOps.findParentContact(parentId);
+    if(template === 'Household' && owner) {
+      parent = owner; // households never sit inside one another
+      while(parent && (parent.template === 'Household' || nodeOps.findParentContact(parent.id))) parent = nodeOps.findNode(parent.id).parent;
+    }
+    if(template === 'Household' && window.CRM.placeUnder(parent).character === 'project') { shake(parentId); window.TouchTracker.showToast('Projects hold things to do, not people. Add a Task here instead.'); return; }
+    if(['Note','Meeting','Gaps'].indexOf(template) !== -1) {
+      if(!owner) { shake(parentId); window.TouchTracker.showToast('Select a household first. A ' + template.toLowerCase() + ' belongs to a household.'); return; }
+      if(template === 'Gaps' && nodeOps.getContactDescendants(owner, 'Gaps')[0]) { window.CardForms.openGaps(owner); return; }
+      parent = owner;
+    }
+    window.Editor.createAndEdit(parent, template);
+  }
 
-    // Update today/week totals
-    utils.$('#calls-today').textContent = totals.calls.today + '/20';
-    utils.$('#calls-week').textContent = totals.calls.week + '/100';
-    utils.$('#linkedin-today').textContent = totals.linkedin.today + '/20';
-    utils.$('#linkedin-week').textContent = totals.linkedin.week + '/100';
-    utils.$('#emails-today').textContent = totals.emails.today + '/20';
-    utils.$('#emails-week').textContent = totals.emails.week + '/100';
-
-    // Update averages
-    utils.$('#calls-avg').textContent = averages.calls;
-    utils.$('#linkedin-avg').textContent = averages.linkedin;
-    utils.$('#emails-avg').textContent = averages.emails;
-
-    // Update week label
-    utils.$('#analytics-week-label').textContent = weekKey.replace('bd_week_', '');
+  function shake(id) {
+    var el = document.querySelector('.node[data-id="' + id + '"]');
+    if(!el) return;
+    el.classList.remove('shake');
+    void el.offsetWidth; // restart the animation
+    el.classList.add('shake');
+    setTimeout(function() { el.classList.remove('shake'); }, 400);
   }
 
   // Track last known mouse position for dynamic zoom
@@ -67,6 +68,10 @@ window.Events = (function() {
 
   // Transform & zoom
   function stageTransform() {
+    // The dots of the canvas move and scale with the map
+    var dot = 26 * state.zoom; while(dot < 16) dot *= 2; while(dot > 60) dot /= 2;
+    dom.stageWrap.style.backgroundSize = dot + 'px ' + dot + 'px';
+    dom.stageWrap.style.backgroundPosition = state.tx + 'px ' + state.ty + 'px';
     dom.stage.style.transform = 'translate('+state.tx+'px, '+state.ty+'px) scale('+state.zoom+')';
     utils.$('#zoomReset').textContent = Math.round(state.zoom*100)+'%';
   }
@@ -94,8 +99,7 @@ window.Events = (function() {
   // inside initButtonHandlers) so it's available to storage.js:restore(),
   // which runs before initButtonHandlers() during app init.
   function applyMapBackground(color) {
-    // Only recolor the base tint - leave .stage-wrap's ripple/checkerboard
-    // background-image texture alone so it isn't lost on a color change.
+    // Only the base tint changes. The dots stay.
     dom.stageWrap.style.backgroundColor = color || '';
     state.mapBgColor = color;
   }
@@ -309,6 +313,18 @@ window.Events = (function() {
     });
   }
 
+  // Why a card can't live under another one, or null when it can
+  function dropProblem(card, target) {
+    var inHousehold = target.template === 'Household' || !!nodeOps.findParentContact(target.id);
+    if(card.template !== 'Task' && card.template !== 'Sub-Tree' && window.CRM.placeUnder(target).character === 'project') return 'Projects hold things to do, not people.';
+    if(card.template === 'Sub-Tree' && window.CRM.placeUnder(target).character === 'project') { var people = false; nodeOps.bfs(card, function(x) { if(x.template === 'Household') people = true; }); if(people) return 'Projects hold things to do, not people.'; }
+    if(card.template === 'Household' && inHousehold) return 'A household can\'t go inside another household. Add the person in the edit window instead.';
+    if(['Note','Meeting','Gaps'].indexOf(card.template) !== -1 && !inHousehold) return 'A ' + card.template.toLowerCase() + ' belongs to a household.';
+    if(card.template === 'Gaps' && nodeOps.getContactDescendants(target.template === 'Household' ? target : nodeOps.findParentContact(target.id), 'Gaps').length) return 'That household already has a Gaps card.';
+    if(card.template === 'Sub-Tree' && inHousehold && card.children.some(function(c) { return c.template === 'Household'; })) return 'A tree of households can\'t go inside a household.';
+    return null;
+  }
+
   function initDragAndDrop() {
     dom.nodeLayer.addEventListener('pointerdown', function(e) {
       var card = e.target.closest('.node');
@@ -337,274 +353,125 @@ window.Events = (function() {
       }
 
       window.Render.selectNode(id);
-      var rect = dom.stage.getBoundingClientRect();
-      var localX = (e.clientX-rect.left)/state.zoom;
-      var localY = (e.clientY-rect.top)/state.zoom;
-      var node = nodeOps.findNode(id).node;
-      state.drag = {
-        id: id,
-        offX: localX-node.pos.x,
-        offY: localY-node.pos.y,
-        group: isGroupDrag ? Array.from(state.multiSelectedIds) : null
-      };
-      state.dragStartPos = {x:e.clientX, y:e.clientY};
-      card.classList.add('dragging');
+      state.drag = {id: id, ids: isGroupDrag ? Array.from(state.multiSelectedIds) : [id], group: isGroupDrag, x: e.clientX, y: e.clientY, target: null};
       if(card.setPointerCapture) card.setPointerCapture(e.pointerId);
-      node.anchored = false;
     });
 
-    // Node dimensions for collision detection
-    var nodeW = 260;
-    var nodeH = 120;
-    var centerThreshold = 50; // Distance from center to allow reparenting
-
-    // Check if two nodes overlap
-    function nodesOverlap(pos1, pos2) {
-      return !(pos1.x + nodeW < pos2.x ||
-               pos2.x + nodeW < pos1.x ||
-               pos1.y + nodeH < pos2.y ||
-               pos2.y + nodeH < pos1.y);
-    }
-
-    // Check if position is near the center of a node
-    function isNearCenter(draggedPos, targetPos) {
-      var draggedCenterX = draggedPos.x + nodeW / 2;
-      var draggedCenterY = draggedPos.y + nodeH / 2;
-      var targetCenterX = targetPos.x + nodeW / 2;
-      var targetCenterY = targetPos.y + nodeH / 2;
-      var dist = Math.sqrt(
-        Math.pow(draggedCenterX - targetCenterX, 2) +
-        Math.pow(draggedCenterY - targetCenterY, 2)
-      );
-      return dist < centerThreshold;
-    }
-
-    // Find all other CURRENTLY VISIBLE node positions - nodes hidden behind
-    // a collapsed ancestor must not participate in overlap avoidance or
-    // reparent-target detection, or dragging appears to snag on "nothing".
-    function getOtherNodePositions(excludeId) {
-      var positions = [];
-      var visible = nodeOps.getVisibleIds();
-      nodeOps.bfs(state.map, function(n) {
-        if(n.id !== excludeId && n.pos && visible.has(n.id)) {
-          positions.push({id: n.id, pos: n.pos});
-        }
-      });
-      return positions;
-    }
-
-    // Adjust position to avoid overlap (unless near center, except for parent)
-    function adjustForOverlap(newPos, dragId) {
-      var others = getOtherNodePositions(dragId);
-      var adjusted = {x: newPos.x, y: newPos.y};
-      var padding = 10;
-
-      // Get parent ID to enforce no overlap with parent
-      var found = nodeOps.findNode(dragId);
-      var parentId = found && found.parent ? found.parent.id : null;
-
-      for(var i = 0; i < others.length; i++) {
-        var other = others[i];
-        if(nodesOverlap(adjusted, other.pos)) {
-          // Never allow overlap with parent - always push away
-          var isParent = (other.id === parentId);
-
-          // Allow overlap if near center (for reparenting) - except with parent
-          if(!isParent && isNearCenter(adjusted, other.pos)) {
-            return adjusted;
-          }
-          // Push away from the overlapping node
-          var dx = (adjusted.x + nodeW/2) - (other.pos.x + nodeW/2);
-          var dy = (adjusted.y + nodeH/2) - (other.pos.y + nodeH/2);
-          var dist = Math.sqrt(dx*dx + dy*dy) || 1;
-          var pushDist = Math.sqrt(nodeW*nodeW + nodeH*nodeH) / 2 + padding;
-          adjusted.x = other.pos.x + nodeW/2 + (dx/dist) * pushDist - nodeW/2;
-          adjusted.y = other.pos.y + nodeH/2 + (dy/dist) * pushDist - nodeH/2;
-        }
+    // Everything that travels with a dragged card: cards placed under it by
+    // Arrange, and whatever is folded away inside it.
+    function startMoving(d) {
+      d.moved = true;
+      d.nodes = new Map();
+      function take(n, all) {
+        if(d.nodes.has(n.id)) return;
+        d.nodes.set(n.id, {n: n, x: n.pos.x, y: n.pos.y, el: dom.nodeLayer.querySelector('.node[data-id="' + n.id + '"]')});
+        n.children.forEach(function(c) { if(all || n.collapsed || c.anchored) take(c, all || n.collapsed); });
       }
-      return adjusted;
+      d.ids.forEach(function(id) { var n = nodeOps.findNode(id).node; if(n) take(n); });
+      d.under = new Set();
+      d.ids.forEach(function(id) { var n = nodeOps.findNode(id).node; if(n) nodeOps.bfs(n, function(x) { d.under.add(x.id); }); });
+      d.nodes.forEach(function(m) { if(m.el) m.el.classList.add('dragging'); });
+    }
+    function putBack(d) { d.nodes.forEach(function(m) { m.n.pos.x = m.x; m.n.pos.y = m.y; }); }
+    function clearTarget() { utils.$$('.drop-target, .drop-no', dom.nodeLayer).forEach(function(n) { n.classList.remove('drop-target', 'drop-no'); }); }
+    function endDrag() {
+      if(state.drag && state.drag.frame) cancelAnimationFrame(state.drag.frame);
+      state.drag = null;
+      clearTarget();
     }
 
     dom.nodeLayer.addEventListener('pointermove', function(e) {
-      if(!state.drag) return;
-      var rect = dom.stage.getBoundingClientRect();
-      var localX = (e.clientX-rect.left)/state.zoom;
-      var localY = (e.clientY-rect.top)/state.zoom;
-
-      var found = nodeOps.findNode(state.drag.id);
-      if(!found || !found.node) {
-        state.drag = null;
-        return;
-      }
-
-      var node = found.node;
-      var prevX = node.pos.x, prevY = node.pos.y;
-
-      var intendedPos = {
-        x: localX - state.drag.offX,
-        y: localY - state.drag.offY
-      };
-
-      // Ensure positions are valid numbers
-      if(isNaN(intendedPos.x) || !isFinite(intendedPos.x)) intendedPos.x = prevX;
-      if(isNaN(intendedPos.y) || !isFinite(intendedPos.y)) intendedPos.y = prevY;
-
-      if(state.drag.group) {
-        // Group drag: translate every selected node by the same raw delta,
-        // skipping overlap-avoidance entirely so multiple simultaneously
-        // moving nodes don't fight each other.
-        var groupDx = intendedPos.x - prevX, groupDy = intendedPos.y - prevY;
-        state.drag.group.forEach(function(gid) {
-          var gn = nodeOps.findNode(gid).node;
-          if(!gn) return;
-          gn.pos.x += groupDx;
-          gn.pos.y += groupDy;
-          var gcard = dom.nodeLayer.querySelector('.node[data-id="'+gid+'"]');
-          if(gcard) {
-            gcard.style.left = gn.pos.x + 'px';
-            gcard.style.top = gn.pos.y + 'px';
-          }
-        });
-        window.Render.drawLinks(new Map(utils.$$('.node', dom.nodeLayer).map(function(el){
-          return [el.dataset.id, el];
-        })), new Set());
-        return;
-      }
-
-      // Adjust position to prevent overlap (unless near center for reparenting)
-      var adjustedPos = adjustForOverlap(intendedPos, state.drag.id);
-      node.pos.x = adjustedPos.x;
-      node.pos.y = adjustedPos.y;
-
-      var dx = node.pos.x - prevX, dy = node.pos.y - prevY;
-
-      (function moveAnchored(n) {
-        n.children.forEach(function(c) {
-          if(c.anchored) {
-            c.pos.x += dx;
-            c.pos.y += dy;
-            moveAnchored(c);
-          }
-        });
-      })(node);
-
-      var card = dom.nodeLayer.querySelector('.node[data-id="'+state.drag.id+'"]');
-      if(card) {
-        card.style.left = node.pos.x + 'px';
-        card.style.top = node.pos.y + 'px';
-      }
-
-      // Highlight potential drop target (for node reparenting)
-      var path = document.elementsFromPoint(e.clientX, e.clientY);
-      var allNodes = dom.nodeLayer.querySelectorAll('.node');
-      allNodes.forEach(function(n) { n.classList.remove('drop-target'); });
-
-      var targetEl = path.find(function(el){
-        return el.classList && el.classList.contains('node') && el.dataset.id !== state.drag.id;
+      var d = state.drag; if(!d) return;
+      // A plain click often wobbles by a pixel or two: that isn't a drag
+      if(!d.moved) { if(Math.hypot(e.clientX - d.x, e.clientY - d.y) < 4) return; startMoving(d); }
+      var dx = (e.clientX - d.x) / state.zoom, dy = (e.clientY - d.y) / state.zoom;
+      d.nodes.forEach(function(m) {
+        m.n.pos.x = m.x + dx; m.n.pos.y = m.y + dy;
+        if(m.el) { m.el.style.left = m.n.pos.x + 'px'; m.el.style.top = m.n.pos.y + 'px'; }
       });
 
-      if(targetEl && !nodeOps.isDescendant(state.drag.id, targetEl.dataset.id)) {
-        targetEl.classList.add('drop-target');
+      // The card under the pointer is where a drop would move it
+      var over = document.elementsFromPoint(e.clientX, e.clientY).map(function(el) { return el.closest && el.closest('.node'); }).find(function(el) { return el && !d.under.has(el.dataset.id); });
+      clearTarget();
+      d.target = null;
+      if(over) {
+        var t = nodeOps.findNode(over.dataset.id).node, move = movable(d.ids, t);
+        if(move.cards.length || move.problem) { d.target = t.id; over.classList.add(move.cards.length ? 'drop-target' : 'drop-no'); }
       }
-
-      window.Render.drawLinks(new Map(utils.$$('.node', dom.nodeLayer).map(function(el){
-        return [el.dataset.id, el];
-      })), new Set());
+      if(!d.frame) d.frame = requestAnimationFrame(function() { d.frame = 0; window.Render.redrawLinks(); });
     });
 
-    dom.nodeLayer.addEventListener('pointerup', function(e) {
-      if(!state.drag) return;
-      var card = dom.nodeLayer.querySelector('.node[data-id="'+state.drag.id+'"]');
-      if(card) {
-        card.classList.remove('dragging');
-      }
-
-      // Remove drop-target class from all nodes
-      var allNodes = dom.nodeLayer.querySelectorAll('.node');
-      allNodes.forEach(function(n) { n.classList.remove('drop-target'); });
-
-      if(state.drag.group) {
-        // Group drags don't reparent - just finalize the move.
-        state.drag = null;
-        state.dragStartPos = null;
-        window.Storage.markDirty();
-        window.Render.renderMindMap();
-        window.Render.buildList();
-        return;
-      }
-
-      // Calculate drag distance
-      var dragDistance = 0;
-      if(state.dragStartPos) {
-        var dx = e.clientX - state.dragStartPos.x;
-        var dy = e.clientY - state.dragStartPos.y;
-        dragDistance = Math.sqrt(dx*dx + dy*dy);
-      }
-
-      var draggedNode = nodeOps.findNode(state.drag.id).node;
-
-      // Only reparent if dragged more than 25 pixels AND dropped near center of another node
-      if(dragDistance > 25) {
-        var others = getOtherNodePositions(state.drag.id);
-        var targetNode = null;
-
-        // Find a node whose center we're near
-        for(var i = 0; i < others.length; i++) {
-          if(isNearCenter(draggedNode.pos, others[i].pos)) {
-            targetNode = others[i];
-            break;
-          }
+    dom.nodeLayer.addEventListener('pointerup', function() {
+      var d = state.drag; if(!d) return;
+      endDrag();
+      if(!d.moved) return; // nothing changed, so nothing to save or redraw
+      if(d.target) {
+        var t = nodeOps.findNode(d.target).node, move = movable(d.ids, t);
+        if(move.cards.length) {
+          putBack(d); // so that undo, or a no, returns the cards to where they were
+          moveCards(d.ids, t);
+          window.Render.renderMindMap();
+          return;
         }
-
-        if(targetNode) {
-          var targetId = targetNode.id;
-          if(!nodeOps.isDescendant(state.drag.id, targetId)) {
-            var found = nodeOps.findNode(state.drag.id);
-            var oldParent = found.parent;
-            var me = found.node;
-
-            if(oldParent && oldParent.id !== targetId) {
-              var newParent = nodeOps.findNode(targetId).node;
-
-              // Confirmation popup before changing parent
-              var confirmMsg = 'Move "' + me.title + '" to become a child of "' + newParent.title + '"?';
-              if(confirm(confirmMsg)) {
-                window.UndoManager.capture('move', {nodeId: state.drag.id, oldParentId: oldParent.id, newParentId: targetId});
-                oldParent.children = oldParent.children.filter(function(c){
-                  return c.id !== state.drag.id;
-                });
-                newParent.children.push(me);
-              }
-            }
-          }
-        }
+        if(move.problem) window.TouchTracker.showToast(move.problem);
       }
-
-      state.drag = null;
-      state.dragStartPos = null;
-      window.Storage.markDirty();
-      window.Render.renderMindMap();
-      window.Render.buildList();
+      d.ids.forEach(function(id) { var n = nodeOps.findNode(id).node; if(n) { n.anchored = false; if(!d.group) nodeOps.settle(n); } });
+      refresh();
     });
 
     dom.nodeLayer.addEventListener('pointercancel', function() {
-      // Clean up drag state and visual indicators
-      if(state.drag) {
-        var card = dom.nodeLayer.querySelector('.node[data-id="'+state.drag.id+'"]');
-        if(card) card.classList.remove('dragging');
-      }
-
-      // Remove drop-target class from all nodes
-      var allNodes = dom.nodeLayer.querySelectorAll('.node');
-      allNodes.forEach(function(n) { n.classList.remove('drop-target'); });
-
-      state.drag = null;
-      state.dragStartPos = null;
-
-      // Re-render to ensure consistent state
+      var d = state.drag; if(!d) return;
+      if(d.moved) putBack(d);
+      endDrag();
       window.Render.renderMindMap();
-      window.Render.buildList();
     });
+  }
+
+  // Which of these cards can move under `target`. Cards inside another chosen
+  // card travel with it, so only the outermost ones count.
+  function movable(ids, target) {
+    var chosen = new Set(ids), out = {cards: [], blocked: 0, problem: null}, up = new Set(), gaps = false;
+    for(var p = target; p; p = nodeOps.findNode(p.id).parent) up.add(p.id);
+    ids.forEach(function(id) {
+      var f = nodeOps.findNode(id), n = f.node;
+      if(!n || !f.parent || up.has(id) || f.parent === target) return;
+      for(var a = f.parent; a; a = nodeOps.findNode(a.id).parent) if(chosen.has(a.id)) return;
+      var why = dropProblem(n, target);
+      if(!why && n.template === 'Gaps') { if(gaps) why = 'That household already has a Gaps card.'; gaps = true; }
+      if(why) { out.blocked++; out.problem = why; } else out.cards.push(n);
+    });
+    return out;
+  }
+  // Move one card or a whole selection under another. Each lands in the next
+  // free place there, as Arrange would put it. Nothing already there moves.
+  function moveCards(ids, target) {
+    var m = movable(ids, target), n = m.cards.length;
+    if(!n) { window.TouchTracker.showToast(m.problem || 'These cards are already there.'); return false; }
+    if(!confirm('Move ' + (n === 1 ? '"' + m.cards[0].title + '"' : n + ' cards') + ' to "' + target.title + '"?' + (m.blocked ? '\n\n' + m.blocked + ' of the cards you picked can\'t go there and will stay. ' + m.problem : ''))) return false;
+    window.UndoManager.capture('move', {newParentId: target.id});
+    m.cards.forEach(function(c) {
+      window.CRM.reparent(c, target);
+      nodeOps.bfs(c, function(x) { if(x.template === 'Note') window.CRM.syncNote(x); }); // a contact follows its note
+    });
+    state.multiSelectedIds.clear();
+    refresh();
+    window.TouchTracker.showToast('Moved ' + (n === 1 ? '"' + m.cards[0].title + '"' : n + ' cards') + ' to "' + target.title + '".');
+    return true;
+  }
+  // The bar shown while several cards are selected
+  function selectionBar() {
+    var n = state.multiSelectedIds.size, bar = dom.selectionBar;
+    bar.hidden = n < 2;
+    if(n < 2 || +bar.dataset.n === n) { if(n < 2) bar.dataset.n = 0; return; }
+    bar.dataset.n = n;
+    var trees = [];
+    (function walk(t, d) { if(t.template === 'Sub-Tree') trees.push([t.id, '\u00a0\u00a0'.repeat(d) + t.title]); if(t.template !== 'Household') t.children.forEach(function(c) { walk(c, d + 1); }); })(state.map, 0);
+    bar.innerHTML = '<b>' + n + ' cards selected</b><select id="moveTo" aria-label="Move the selected cards to">' + window.CardForms.opts([['', 'Move to…']].concat(trees), '') + '</select><button class="btn small" type="button" id="clearSelection">Clear</button><span class="muted">or drag them onto a tree</span>';
+    utils.$('#moveTo').onchange = function() {
+      var t = nodeOps.findNode(this.value).node; this.value = '';
+      if(t) moveCards(Array.from(state.multiSelectedIds), t);
+    };
+    utils.$('#clearSelection').onclick = function() { state.multiSelectedIds.clear(); window.Render.highlightSelection(); };
   }
 
   function initButtonHandlers() {
@@ -627,33 +494,27 @@ window.Events = (function() {
 
     // Main action buttons
     dom.addRootBtn.onclick = function() {
-      if(state.map && !confirm('Start a new map? Current map will be replaced.')) return;
-      state.map = nodeOps.newNode('Root','Contact',null);
-      state.map.pos = {x:0,y:0};
-      state.selectedId = state.map.id;
-      state.multiSelectedIds.clear();
-      window.Storage.markDirty();
-      window.Render.renderMindMap();
-      window.Render.buildList();
+      if(!confirm('Start a new, empty CRM?' + window.Storage.lossWarning(Infinity))) return;
+      window.Storage.protect('before-new').then(function(ok) {
+        if(!ok) return;
+        window.Storage.startEmpty();
+        state.multiSelectedIds.clear();
+        window.UndoManager.clear();
+        window.Storage.markDirty();
+        window.Storage.refreshAll();
+      });
     };
 
     dom.addChildBtn.onclick = function() {
-      if(!state.selectedId) return;
-      var hadTemplate = !!dom.templateSelect.value;
-      window.UndoManager.capture('add', {parentId: state.selectedId, template: dom.templateSelect.value});
-      var childId = nodeOps.addChildOf(state.selectedId);
-      window.Storage.markDirty();
-      window.Render.renderMindMap();
-      window.Render.buildList();
-
-      if(hadTemplate && childId) {
-        var node = nodeOps.findNode(state.selectedId).node;
-        var created = node.children[node.children.length-1];
-        if(created) {
-          window.Render.selectNode(created.id);
-          window.Editor.openEditor(created.id);
-        }
-      }
+      if(state.selectedId) addCard(state.selectedId, dom.templateSelect.value);
+    };
+    dom.attemptBtn.onclick = function() {
+      var h = selectedHousehold();
+      if(h) window.Attempt.openHousehold(h); else window.TouchTracker.showToast('Select a household first.');
+    };
+    dom.cairnBtn.onclick = function() {
+      var h = selectedHousehold();
+      if(h) window.Cairn.open(h); else window.TouchTracker.showToast('Select a household first. Cairn works on one card at a time.');
     };
 
     dom.editNodeBtn.onclick = function() {
@@ -678,18 +539,11 @@ window.Events = (function() {
       window.Render.renderMindMap();
     };
 
-    dom.deleteNodeBtn.onclick = function() {
-      if(!state.selectedId) return;
-      var node = nodeOps.findNode(state.selectedId).node;
-      window.UndoManager.capture('delete', {nodeId: state.selectedId, title: node ? node.title : ''});
-      nodeOps.deleteNodeCascade(state.selectedId);
-      window.Storage.markDirty();
-      window.Render.renderMindMap();
-      window.Render.buildList();
-    };
+    dom.deleteNodeBtn.onclick = function() { if(state.selectedId) removeCard(state.selectedId); };
 
     dom.distributeBtn.onclick = function() {
       if(!state.selectedId) return;
+      window.UndoManager.capture('move', {nodeId: state.selectedId});
       nodeOps.tidySubtree(state.selectedId);
       window.Storage.markDirty();
       window.Render.renderMindMap();
@@ -709,29 +563,12 @@ window.Events = (function() {
       if(!file) return;
       var reader = new FileReader();
       reader.onload = function() {
-        try {
-          var data = JSON.parse(reader.result);
-          window.Storage.applyLoaded(data);
-        } catch(err) {
-          alert('Could not load file. '+err.message);
-        }
+        var data = null;
+        try { data = JSON.parse(reader.result); } catch(err) {}
+        window.Storage.openAny(data, file.name);
       };
       reader.readAsText(file);
       dom.fileInput.value = '';
-    };
-
-    // Expand/Collapse all
-    utils.$('#expandAll').onclick = function() {
-      nodeOps.bfs(state.map, function(n){ n.collapsed = false; });
-      window.Storage.markDirty();
-      window.Render.renderMindMap();
-    };
-
-    utils.$('#collapseAll').onclick = function() {
-      nodeOps.bfs(state.map, function(n){ n.collapsed = true; });
-      state.map.collapsed = false;
-      window.Storage.markDirty();
-      window.Render.renderMindMap();
     };
 
     // Mindmap background color picker. Per-card background is set separately,
@@ -742,7 +579,7 @@ window.Events = (function() {
     var liveUpdateTimer = null; // Debounce timer
 
     function updateBgColorPreview(color) {
-      dom.bgColorPreview.style.backgroundColor = color || '#f7f0db';
+      dom.bgColorPreview.style.backgroundColor = color || '#eaf0f7';
     }
 
     // Apply color live (debounced for performance)
@@ -760,11 +597,11 @@ window.Events = (function() {
     }
 
     dom.bgColorBtn.onclick = function() {
-      currentBgColor = state.mapBgColor || '#f7f0db';
+      currentBgColor = state.mapBgColor || '#eaf0f7';
       originalBgColor = state.mapBgColor || null;
       utils.$('#bgColorTitle').textContent = 'Mindmap Background Color';
 
-      dom.bgColorPicker.value = currentBgColor || '#f7f0db';
+      dom.bgColorPicker.value = currentBgColor || '#eaf0f7';
       dom.bgColorHex.value = currentBgColor || '';
       updateBgColorPreview(currentBgColor);
 
@@ -845,13 +682,9 @@ window.Events = (function() {
 
       var act = btn.dataset.act;
 
-      if(act==='add') {
-        window.UndoManager.capture('add', {parentId: id});
-        nodeOps.addChildOf(id);
-        window.Storage.markDirty();
-        window.Render.renderMindMap();
-        window.Render.buildList();
-      }
+      if(act==='attempt') window.Attempt.openHousehold(nodeOps.findNode(id).node);
+
+      if(act==='add') addCard(id, dom.templateSelect.value);
 
       if(act==='edit') {
         window.Editor.openEditor(id);
@@ -865,14 +698,7 @@ window.Events = (function() {
         window.Render.buildList();
       }
 
-      if(act==='del') {
-        var node = nodeOps.findNode(id).node;
-        window.UndoManager.capture('delete', {nodeId: id, title: node ? node.title : ''});
-        nodeOps.deleteNodeCascade(id);
-        window.Storage.markDirty();
-        window.Render.renderMindMap();
-        window.Render.buildList();
-      }
+      if(act==='del') removeCard(id);
 
       if(act==='fold') {
         window.UndoManager.capture('fold', {nodeId: id});
@@ -885,13 +711,7 @@ window.Events = (function() {
         var node = nodeOps.findNode(id).node;
         if(!node) return;
 
-        if(node.children.length===0) {
-          nodeOps.addChildOf(id);
-          window.Storage.markDirty();
-          window.Render.renderMindMap();
-          window.Render.buildList();
-          return;
-        }
+        if(node.children.length===0) { addCard(id, dom.templateSelect.value); return; }
 
         var last = state.childCycleIndex.has(id) ? state.childCycleIndex.get(id) : -1;
         var next = (last+1) % node.children.length;
@@ -903,150 +723,41 @@ window.Events = (function() {
   }
 
   function initKeyboardShortcuts() {
-    // Arrow keys and touch shortcut
     window.addEventListener('keydown', function(e) {
+      // Escape closes whatever window is open
+      if(e.key === 'Escape') {
+        if(dom.editorBackdrop.style.display === 'flex') window.Editor.closeEditor();
+        else if(window.Popup.isOpen()) window.Popup.close();
+        else if(!dom.attemptWindow.hidden) window.Attempt.close();
+        else if(!dom.toolWindow.hidden) window.Complications.close();
+        else if(state.multiSelectedIds.size) { state.multiSelectedIds.clear(); window.Render.highlightSelection(); }
+        return;
+      }
       if(isTypingTarget(e.target)) return;
+      if(utils.$$('.modal-backdrop').some(function(m) { return m.style.display === 'flex'; })) return;
 
-      if(e.key==='ArrowUp') {
-        moveSelection('up');
-        e.preventDefault();
-      } else if(e.key==='ArrowDown') {
-        moveSelection('down');
-        e.preventDefault();
-      } else if(e.key==='ArrowLeft') {
-        moveSelection('left');
-        e.preventDefault();
-      } else if(e.key==='ArrowRight') {
-        moveSelection('right');
-        e.preventDefault();
-      } else if(e.key==='t' || e.key==='T') {
-        if(!state.selectedId) return;
-        var f = nodeOps.findNode(state.selectedId);
-        if(!f || !f.node) return;
-
-        // T on Contact or Sub-Tree creates a Task child that's born completed today
-        if(f.node.template === 'Contact' || f.node.template === 'Sub-Tree') {
-          var taskNode = nodeOps.newNode('New Task', 'Task', f.node);
-          taskNode.due = utils.today();
-          taskNode.status = 'done';
-          f.node.children.push(taskNode);
-          // Don't apply completion side effects yet - the editor opens next
-          // and the user can still choose Success! vs. plain Save, which
-          // decide whether this counts as a success or a failure.
-          window.Storage.markDirty();
-          window.Render.renderMindMap();
-          window.Render.selectNode(taskNode.id);
-          window.Editor.openEditor(taskNode.id);
-        } else {
-          // Shake the node to indicate invalid action
-          var nodeEl = document.querySelector('.node[data-id="' + state.selectedId + '"]');
-          if(nodeEl) {
-            nodeEl.classList.remove('shake');
-            void nodeEl.offsetWidth; // Trigger reflow to restart animation
-            nodeEl.classList.add('shake');
-            setTimeout(function() {
-              nodeEl.classList.remove('shake');
-            }, 400);
-          }
-        }
-        e.preventDefault();
-      }
-    }, true);
-
-    // General keyboard shortcuts
-    window.addEventListener('keydown', function(e) {
-      if(e.target.matches('input, textarea, select')) return;
-
-      if(e.key==='f' || e.key==='F') {
-        if(state.selectedId) {
-          window.UndoManager.capture('fold', {nodeId: state.selectedId});
-          nodeOps.toggleFold(state.selectedId);
-          window.Storage.markDirty();
-          window.Render.renderMindMap();
-          e.preventDefault();
-        }
-      }
-
-      if(e.key==='Delete') {
-        if(state.selectedId) {
-          var node = nodeOps.findNode(state.selectedId).node;
-          window.UndoManager.capture('delete', {nodeId: state.selectedId, title: node ? node.title : ''});
-          nodeOps.deleteNodeCascade(state.selectedId);
-          window.Storage.markDirty();
-          window.Render.renderMindMap();
-          window.Render.buildList();
-          e.preventDefault();
-        }
-      }
-
-      // Undo: Ctrl+Z
-      if(e.ctrlKey && e.key === 'z' && !e.shiftKey) {
-        window.UndoManager.undo();
+      var k = e.key.toLowerCase();
+      if(e.ctrlKey || e.metaKey || e.altKey) {
+        if(e.altKey || k !== 'z') return; // leave Ctrl+C and the browser's own shortcuts alone
+        if(e.shiftKey) window.UndoManager.redo(); else window.UndoManager.undo();
         e.preventDefault();
         return;
       }
+      if(!dom.mindmapView.classList.contains('active') || !state.selectedId) return;
 
-      // Redo: Ctrl+Shift+Z
-      if(e.ctrlKey && e.shiftKey && e.key === 'Z') {
-        window.UndoManager.redo();
-        e.preventDefault();
-        return;
-      }
-
-      if(e.key==='e' || e.key==='E') {
-        if(state.selectedId) {
-          window.Editor.openEditor(state.selectedId);
-          e.preventDefault();
-        }
-      }
-
-      if(e.key==='c' || e.key==='C') {
-        if(state.selectedId) {
-          window.UndoManager.capture('add', {parentId: state.selectedId});
-          nodeOps.addChildOf(state.selectedId);
-          window.Storage.markDirty();
-          window.Render.renderMindMap();
-          window.Render.buildList();
-          e.preventDefault();
-        }
-      }
-
-      // P key: Create new Contact node as child of selected node
-      if(e.key==='p' || e.key==='P') {
-        if(state.selectedId) {
-          var parent = nodeOps.findNode(state.selectedId).node;
-          if(parent) {
-            window.UndoManager.capture('add', {parentId: state.selectedId, template: 'Contact'});
-            var contactNode = nodeOps.newNode('New Contact', 'Contact', parent);
-            parent.children.push(contactNode);
-            window.Storage.markDirty();
-            window.Render.renderMindMap();
-            window.Render.selectNode(contactNode.id);
-            window.Editor.openEditor(contactNode.id);
-            e.preventDefault();
-          }
-        }
-      }
-
-      if(e.key==='d' || e.key==='D') {
-        if(state.selectedId) {
-          nodeOps.tidySubtree(state.selectedId);
-          window.Storage.markDirty();
-          window.Render.renderMindMap();
-          e.preventDefault();
-        }
-      }
-
-      if(e.key==='h' || e.key==='H') {
-        if(state.selectedId) {
-          window.UndoManager.capture('highlight', {nodeId: state.selectedId});
-          nodeOps.toggleHighlightCascade(state.selectedId);
-          window.Storage.markDirty();
-          window.Render.renderMindMap();
-          window.Render.buildList();
-          e.preventDefault();
-        }
-      }
+      var id = state.selectedId, arrows = {arrowup:'up', arrowdown:'down', arrowleft:'left', arrowright:'right'};
+      if(arrows[k]) moveSelection(arrows[k]);
+      else if(k === 't') addCard(id, 'Note');
+      else if(k === 'm') addCard(id, 'Meeting');
+      else if(k === 'p') addCard(id, 'Household');
+      else if(k === 'c') addCard(id, dom.templateSelect.value);
+      else if(k === 'e') window.Editor.openEditor(id);
+      else if(k === 'f') dom.foldBtn.onclick();
+      else if(k === 'h') dom.toggleHighlightBtn.onclick();
+      else if(k === 'd') dom.distributeBtn.onclick();
+      else if(k === 'delete') removeCard(id);
+      else return;
+      e.preventDefault();
     });
   }
 
@@ -1073,21 +784,6 @@ window.Events = (function() {
     dom.viewMindBtn.onclick = switchToMind;
     dom.viewListBtn.onclick = switchToList;
     dom.viewAnalyticsBtn.onclick = switchToAnalytics;
-
-    dom.statusFilters.addEventListener('click', function(e) {
-      var b = e.target.closest('button');
-      if(!b) return;
-      utils.$('#statusFilters .btn').forEach(function(x){
-        x.classList.remove('active');
-      });
-      b.classList.add('active');
-      state.listFilter = b.dataset.filter;
-      window.Render.buildList();
-    });
-
-    dom.listSort.addEventListener('change', function() {
-      window.Render.buildList();
-    });
   }
 
   function initStageClick() {
@@ -1107,8 +803,11 @@ window.Events = (function() {
   return {
     switchToMind: switchToMind,
     switchToList: switchToList,
+    selectedHousehold: selectedHousehold,
     stageTransform: stageTransform,
     centerOnNode: centerOnNode,
+    selectionBar: selectionBar,
+    moveCards: moveCards,
     applyMapBackground: applyMapBackground,
     applyZoom: applyZoom,
     initWheelZoom: initWheelZoom,

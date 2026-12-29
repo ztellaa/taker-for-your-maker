@@ -49,8 +49,8 @@ window.DOM = (function() {
     mindmapView: $('#mindmapView'),
     analyticsView: $('#analyticsView'),
     taskList: $('#taskList'),
-    listSort: $('#listSort'),
     statusFilters: $('#statusFilters'),
+    showLimit: $('#showLimit'),
 
     // Editor modal
     editorBackdrop: $('#editorBackdrop'),
@@ -64,21 +64,14 @@ window.DOM = (function() {
     f_lastcontact: $('#f_lastcontact'),
     f_nextcontact: $('#f_nextcontact'),
     kvArea: $('#kvArea'),
+    recordFields: $('#recordFields'),
+    extraArea: $('#extraArea'),
     addKVBtn: $('#addKV'),
     cancelEditBtn: $('#cancelEdit'),
     saveEditBtn: $('#saveEdit'),
-    successBtn: $('#successBtn'),
     colorPalette: $('#colorPalette'),
     bgColorPalette: $('#bgColorPalette'),
-    importAccountsBtn: $('#importAccounts'),
 
-    // Task Channel field
-    availableDetailsField: $('#availableDetailsField'),
-
-    // Task Channel radio buttons
-    touch_calls: $('#touch_calls'),
-    touch_linkedin: $('#touch_linkedin'),
-    touch_emails: $('#touch_emails'),
 
     // Backups modal
     backupsBackdrop: $('#backupsBackdrop'),
@@ -130,8 +123,31 @@ window.DOM = (function() {
 
     // Stats
     statContacts: $('#statContacts'),
-    statAUM: $('#statAUM'),
+    statPotential: $('#statPotential'),
+    statWon: $('#statWon'),
     statTasks: $('#statTasks'),
-    statTouches: $('#statTouches')
+    todayCount: $('#todayCount'),
+    todayBar: $('#todayBar'),
+
+    // Strip under the toolbar, general popup and Attempt window
+    notice: $('#notice'),
+    popupBackdrop: $('#popupBackdrop'),
+    popupTitle: $('#popupTitle'),
+    popupBody: $('#popupBody'),
+    popupActions: $('#popupActions'),
+    attemptWindow: $('#attemptWindow'),
+    attemptBtn: $('#attemptBtn'),
+    cairnBtn: $('#cairnBtn'),
+    rolesBtn: $('#rolesBtn'),
+    clientsBtn: $('#clientsBtn'),
+    clientsFile: $('#clientsFile'),
+    outlookBtn: $('#outlookBtn'),
+    outlookFile: $('#outlookFile'),
+    complicationsBtn: $('#complicationsBtn'),
+    toolWindow: $('#toolWindow'),
+    selectionBar: $('#selectionBar'),
+    settingsBtn: $('#settingsBtn'),
+    muteBtn: $('#muteBtn'),
+    scorecard: $('#scorecard')
   };
 })();
