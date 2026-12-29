@@ -6,59 +6,59 @@ window.Events = (function() {
   var nodeOps = window.NodeOps;
 
   // View toggles
-  function switchToMind() {
-    dom.viewMindBtn.classList.add('active');
-    dom.viewListBtn.classList.remove('active');
-    dom.viewAnalyticsBtn.classList.remove('active');
-    dom.mindmapView.classList.add('active');
-    dom.listView.classList.remove('active');
-    dom.analyticsView.classList.remove('active');
+  function show(which) {
+    [['viewMindBtn','mindmapView'],['viewListBtn','listView'],['viewAnalyticsBtn','analyticsView']].forEach(function(v) {
+      dom[v[0]].classList.toggle('active', v[1] === which);
+      dom[v[1]].classList.toggle('active', v[1] === which);
+    });
+  }
+  function switchToMind() { show('mindmapView'); }
+  function switchToList() { show('listView'); window.Render.buildList(); }
+  function switchToAnalytics() { show('analyticsView'); window.Scorecard.build(); }
+
+  // The household a card belongs to: itself, or the one above it
+  function selectedHousehold() {
+    var n = state.selectedId && nodeOps.findNode(state.selectedId).node;
+    if(!n) return null;
+    return n.template === 'Household' ? n : nodeOps.findParentContact(n.id);
   }
 
-  function switchToList() {
-    dom.viewListBtn.classList.add('active');
-    dom.viewMindBtn.classList.remove('active');
-    dom.viewAnalyticsBtn.classList.remove('active');
-    dom.listView.classList.add('active');
-    dom.mindmapView.classList.remove('active');
-    dom.analyticsView.classList.remove('active');
-    state.listFilter = 'now';
-    utils.$('#statusFilters .btn').forEach(function(b) {
-      b.classList.toggle('active', b.dataset.filter==='now');
-    });
+  function refresh() {
+    window.Storage.markDirty();
+    window.Render.renderMindMap();
     window.Render.buildList();
   }
 
-  function switchToAnalytics() {
-    dom.viewAnalyticsBtn.classList.add('active');
-    dom.viewMindBtn.classList.remove('active');
-    dom.viewListBtn.classList.remove('active');
-    dom.analyticsView.classList.add('active');
-    dom.mindmapView.classList.remove('active');
-    dom.listView.classList.remove('active');
-    updateAnalyticsView();
+  function removeCard(id) {
+    var node = nodeOps.findNode(id).node;
+    window.UndoManager.capture('delete', {nodeId: id, title: node ? node.title : ''});
+    if(nodeOps.deleteNodeCascade(id)) refresh(); else window.UndoManager.discard();
   }
 
-  function updateAnalyticsView() {
-    var totals = window.Analytics.getCurrentWeekTotals();
-    var averages = window.Analytics.getAllTimeAverages();
-    var weekKey = window.Analytics.getCurrentWeekKey();
+  // Add a card of the chosen type. Every type but a plain tree opens its form.
+  function addCard(parentId, template) {
+    var parent = nodeOps.findNode(parentId).node;
+    if(!parent) return;
+    var owner = parent.template === 'Household' ? parent : nodeOps.findParentContact(parentId);
+    if(template === 'Household' && owner) {
+      parent = owner; // households never sit inside one another
+      while(parent && (parent.template === 'Household' || nodeOps.findParentContact(parent.id))) parent = nodeOps.findNode(parent.id).parent;
+    }
+    if(['Note','Meeting','Gaps'].indexOf(template) !== -1) {
+      if(!owner) { shake(parentId); window.TouchTracker.showToast('Select a household first. A ' + template.toLowerCase() + ' belongs to a household.'); return; }
+      if(template === 'Gaps' && nodeOps.getContactDescendants(owner, 'Gaps')[0]) { window.CardForms.openGaps(owner); return; }
+      parent = owner;
+    }
+    window.Editor.createAndEdit(parent, template);
+  }
 
-    // Update today/week totals
-    utils.$('#calls-today').textContent = totals.calls.today + '/20';
-    utils.$('#calls-week').textContent = totals.calls.week + '/100';
-    utils.$('#linkedin-today').textContent = totals.linkedin.today + '/20';
-    utils.$('#linkedin-week').textContent = totals.linkedin.week + '/100';
-    utils.$('#emails-today').textContent = totals.emails.today + '/20';
-    utils.$('#emails-week').textContent = totals.emails.week + '/100';
-
-    // Update averages
-    utils.$('#calls-avg').textContent = averages.calls;
-    utils.$('#linkedin-avg').textContent = averages.linkedin;
-    utils.$('#emails-avg').textContent = averages.emails;
-
-    // Update week label
-    utils.$('#analytics-week-label').textContent = weekKey.replace('bd_week_', '');
+  function shake(id) {
+    var el = document.querySelector('.node[data-id="' + id + '"]');
+    if(!el) return;
+    el.classList.remove('shake');
+    void el.offsetWidth; // restart the animation
+    el.classList.add('shake');
+    setTimeout(function() { el.classList.remove('shake'); }, 400);
   }
 
   // Track last known mouse position for dynamic zoom
@@ -309,6 +309,16 @@ window.Events = (function() {
     });
   }
 
+  // Why a card can't live under another one, or null when it can
+  function dropProblem(card, target) {
+    var inHousehold = target.template === 'Household' || !!nodeOps.findParentContact(target.id);
+    if(card.template === 'Household' && inHousehold) return 'A household can\'t go inside another household. Add the person in the edit window instead.';
+    if(['Note','Meeting','Gaps'].indexOf(card.template) !== -1 && !inHousehold) return 'A ' + card.template.toLowerCase() + ' belongs to a household.';
+    if(card.template === 'Gaps' && nodeOps.getContactDescendants(target.template === 'Household' ? target : nodeOps.findParentContact(target.id), 'Gaps').length) return 'That household already has a Gaps card.';
+    if(card.template === 'Sub-Tree' && inHousehold && card.children.some(function(c) { return c.template === 'Household'; })) return 'A tree of households can\'t go inside a household.';
+    return null;
+  }
+
   function initDragAndDrop() {
     dom.nodeLayer.addEventListener('pointerdown', function(e) {
       var card = e.target.closest('.node');
@@ -427,6 +437,10 @@ window.Events = (function() {
 
     dom.nodeLayer.addEventListener('pointermove', function(e) {
       if(!state.drag) return;
+      // A plain click often wobbles by a pixel or two: that isn't a drag
+      if(!state.drag.moved && Math.hypot(e.clientX - state.dragStartPos.x, e.clientY - state.dragStartPos.y) < 4) return;
+      state.drag.moved = true;
+
       var rect = dom.stage.getBoundingClientRect();
       var localX = (e.clientX-rect.left)/state.zoom;
       var localY = (e.clientY-rect.top)/state.zoom;
@@ -523,6 +537,12 @@ window.Events = (function() {
       var allNodes = dom.nodeLayer.querySelectorAll('.node');
       allNodes.forEach(function(n) { n.classList.remove('drop-target'); });
 
+      if(!state.drag.moved) { // nothing changed, so nothing to save or redraw
+        state.drag = null;
+        state.dragStartPos = null;
+        return;
+      }
+
       if(state.drag.group) {
         // Group drags don't reparent - just finalize the move.
         state.drag = null;
@@ -563,8 +583,10 @@ window.Events = (function() {
             var oldParent = found.parent;
             var me = found.node;
 
-            if(oldParent && oldParent.id !== targetId) {
-              var newParent = nodeOps.findNode(targetId).node;
+            var newParent = nodeOps.findNode(targetId).node;
+            var problem = dropProblem(me, newParent);
+            if(problem && oldParent && oldParent.id !== targetId) window.TouchTracker.showToast(problem);
+            else if(oldParent && oldParent.id !== targetId) {
 
               // Confirmation popup before changing parent
               var confirmMsg = 'Move "' + me.title + '" to become a child of "' + newParent.title + '"?';
@@ -574,6 +596,8 @@ window.Events = (function() {
                   return c.id !== state.drag.id;
                 });
                 newParent.children.push(me);
+                window.CRM.invalidate();
+                nodeOps.bfs(me, function(x) { if(x.template === 'Note') window.CRM.syncNote(x); }); // a contact follows its note
               }
             }
           }
@@ -627,33 +651,27 @@ window.Events = (function() {
 
     // Main action buttons
     dom.addRootBtn.onclick = function() {
-      if(state.map && !confirm('Start a new map? Current map will be replaced.')) return;
-      state.map = nodeOps.newNode('Root','Contact',null);
-      state.map.pos = {x:0,y:0};
-      state.selectedId = state.map.id;
-      state.multiSelectedIds.clear();
-      window.Storage.markDirty();
-      window.Render.renderMindMap();
-      window.Render.buildList();
+      if(!confirm('Start a new, empty CRM?' + window.Storage.lossWarning(Infinity))) return;
+      window.Storage.protect('before-new').then(function(ok) {
+        if(!ok) return;
+        window.Storage.startEmpty();
+        state.multiSelectedIds.clear();
+        window.UndoManager.clear();
+        window.Storage.markDirty();
+        window.Storage.refreshAll();
+      });
     };
 
     dom.addChildBtn.onclick = function() {
-      if(!state.selectedId) return;
-      var hadTemplate = !!dom.templateSelect.value;
-      window.UndoManager.capture('add', {parentId: state.selectedId, template: dom.templateSelect.value});
-      var childId = nodeOps.addChildOf(state.selectedId);
-      window.Storage.markDirty();
-      window.Render.renderMindMap();
-      window.Render.buildList();
-
-      if(hadTemplate && childId) {
-        var node = nodeOps.findNode(state.selectedId).node;
-        var created = node.children[node.children.length-1];
-        if(created) {
-          window.Render.selectNode(created.id);
-          window.Editor.openEditor(created.id);
-        }
-      }
+      if(state.selectedId) addCard(state.selectedId, dom.templateSelect.value);
+    };
+    dom.attemptBtn.onclick = function() {
+      var h = selectedHousehold();
+      if(h) window.Attempt.openHousehold(h); else window.TouchTracker.showToast('Select a household first.');
+    };
+    dom.cairnBtn.onclick = function() {
+      var h = selectedHousehold();
+      if(h) window.Cairn.open(h); else window.TouchTracker.showToast('Select a household first. Cairn works on one card at a time.');
     };
 
     dom.editNodeBtn.onclick = function() {
@@ -678,18 +696,11 @@ window.Events = (function() {
       window.Render.renderMindMap();
     };
 
-    dom.deleteNodeBtn.onclick = function() {
-      if(!state.selectedId) return;
-      var node = nodeOps.findNode(state.selectedId).node;
-      window.UndoManager.capture('delete', {nodeId: state.selectedId, title: node ? node.title : ''});
-      nodeOps.deleteNodeCascade(state.selectedId);
-      window.Storage.markDirty();
-      window.Render.renderMindMap();
-      window.Render.buildList();
-    };
+    dom.deleteNodeBtn.onclick = function() { if(state.selectedId) removeCard(state.selectedId); };
 
     dom.distributeBtn.onclick = function() {
       if(!state.selectedId) return;
+      window.UndoManager.capture('move', {nodeId: state.selectedId});
       nodeOps.tidySubtree(state.selectedId);
       window.Storage.markDirty();
       window.Render.renderMindMap();
@@ -709,29 +720,12 @@ window.Events = (function() {
       if(!file) return;
       var reader = new FileReader();
       reader.onload = function() {
-        try {
-          var data = JSON.parse(reader.result);
-          window.Storage.applyLoaded(data);
-        } catch(err) {
-          alert('Could not load file. '+err.message);
-        }
+        var data = null;
+        try { data = JSON.parse(reader.result); } catch(err) {}
+        window.Storage.openAny(data, file.name);
       };
       reader.readAsText(file);
       dom.fileInput.value = '';
-    };
-
-    // Expand/Collapse all
-    utils.$('#expandAll').onclick = function() {
-      nodeOps.bfs(state.map, function(n){ n.collapsed = false; });
-      window.Storage.markDirty();
-      window.Render.renderMindMap();
-    };
-
-    utils.$('#collapseAll').onclick = function() {
-      nodeOps.bfs(state.map, function(n){ n.collapsed = true; });
-      state.map.collapsed = false;
-      window.Storage.markDirty();
-      window.Render.renderMindMap();
     };
 
     // Mindmap background color picker. Per-card background is set separately,
@@ -845,13 +839,9 @@ window.Events = (function() {
 
       var act = btn.dataset.act;
 
-      if(act==='add') {
-        window.UndoManager.capture('add', {parentId: id});
-        nodeOps.addChildOf(id);
-        window.Storage.markDirty();
-        window.Render.renderMindMap();
-        window.Render.buildList();
-      }
+      if(act==='attempt') window.Attempt.openHousehold(nodeOps.findNode(id).node);
+
+      if(act==='add') addCard(id, dom.templateSelect.value);
 
       if(act==='edit') {
         window.Editor.openEditor(id);
@@ -865,14 +855,7 @@ window.Events = (function() {
         window.Render.buildList();
       }
 
-      if(act==='del') {
-        var node = nodeOps.findNode(id).node;
-        window.UndoManager.capture('delete', {nodeId: id, title: node ? node.title : ''});
-        nodeOps.deleteNodeCascade(id);
-        window.Storage.markDirty();
-        window.Render.renderMindMap();
-        window.Render.buildList();
-      }
+      if(act==='del') removeCard(id);
 
       if(act==='fold') {
         window.UndoManager.capture('fold', {nodeId: id});
@@ -885,13 +868,7 @@ window.Events = (function() {
         var node = nodeOps.findNode(id).node;
         if(!node) return;
 
-        if(node.children.length===0) {
-          nodeOps.addChildOf(id);
-          window.Storage.markDirty();
-          window.Render.renderMindMap();
-          window.Render.buildList();
-          return;
-        }
+        if(node.children.length===0) { addCard(id, dom.templateSelect.value); return; }
 
         var last = state.childCycleIndex.has(id) ? state.childCycleIndex.get(id) : -1;
         var next = (last+1) % node.children.length;
@@ -903,150 +880,39 @@ window.Events = (function() {
   }
 
   function initKeyboardShortcuts() {
-    // Arrow keys and touch shortcut
     window.addEventListener('keydown', function(e) {
+      // Escape closes whatever window is open
+      if(e.key === 'Escape') {
+        if(dom.editorBackdrop.style.display === 'flex') window.Editor.closeEditor();
+        else if(window.Popup.isOpen()) window.Popup.close();
+        else if(!dom.attemptWindow.hidden) window.Attempt.close();
+        return;
+      }
       if(isTypingTarget(e.target)) return;
+      if(utils.$$('.modal-backdrop').some(function(m) { return m.style.display === 'flex'; })) return;
 
-      if(e.key==='ArrowUp') {
-        moveSelection('up');
-        e.preventDefault();
-      } else if(e.key==='ArrowDown') {
-        moveSelection('down');
-        e.preventDefault();
-      } else if(e.key==='ArrowLeft') {
-        moveSelection('left');
-        e.preventDefault();
-      } else if(e.key==='ArrowRight') {
-        moveSelection('right');
-        e.preventDefault();
-      } else if(e.key==='t' || e.key==='T') {
-        if(!state.selectedId) return;
-        var f = nodeOps.findNode(state.selectedId);
-        if(!f || !f.node) return;
-
-        // T on Contact or Sub-Tree creates a Task child that's born completed today
-        if(f.node.template === 'Contact' || f.node.template === 'Sub-Tree') {
-          var taskNode = nodeOps.newNode('New Task', 'Task', f.node);
-          taskNode.due = utils.today();
-          taskNode.status = 'done';
-          f.node.children.push(taskNode);
-          // Don't apply completion side effects yet - the editor opens next
-          // and the user can still choose Success! vs. plain Save, which
-          // decide whether this counts as a success or a failure.
-          window.Storage.markDirty();
-          window.Render.renderMindMap();
-          window.Render.selectNode(taskNode.id);
-          window.Editor.openEditor(taskNode.id);
-        } else {
-          // Shake the node to indicate invalid action
-          var nodeEl = document.querySelector('.node[data-id="' + state.selectedId + '"]');
-          if(nodeEl) {
-            nodeEl.classList.remove('shake');
-            void nodeEl.offsetWidth; // Trigger reflow to restart animation
-            nodeEl.classList.add('shake');
-            setTimeout(function() {
-              nodeEl.classList.remove('shake');
-            }, 400);
-          }
-        }
-        e.preventDefault();
-      }
-    }, true);
-
-    // General keyboard shortcuts
-    window.addEventListener('keydown', function(e) {
-      if(e.target.matches('input, textarea, select')) return;
-
-      if(e.key==='f' || e.key==='F') {
-        if(state.selectedId) {
-          window.UndoManager.capture('fold', {nodeId: state.selectedId});
-          nodeOps.toggleFold(state.selectedId);
-          window.Storage.markDirty();
-          window.Render.renderMindMap();
-          e.preventDefault();
-        }
-      }
-
-      if(e.key==='Delete') {
-        if(state.selectedId) {
-          var node = nodeOps.findNode(state.selectedId).node;
-          window.UndoManager.capture('delete', {nodeId: state.selectedId, title: node ? node.title : ''});
-          nodeOps.deleteNodeCascade(state.selectedId);
-          window.Storage.markDirty();
-          window.Render.renderMindMap();
-          window.Render.buildList();
-          e.preventDefault();
-        }
-      }
-
-      // Undo: Ctrl+Z
-      if(e.ctrlKey && e.key === 'z' && !e.shiftKey) {
-        window.UndoManager.undo();
+      var k = e.key.toLowerCase();
+      if(e.ctrlKey || e.metaKey || e.altKey) {
+        if(e.altKey || k !== 'z') return; // leave Ctrl+C and the browser's own shortcuts alone
+        if(e.shiftKey) window.UndoManager.redo(); else window.UndoManager.undo();
         e.preventDefault();
         return;
       }
+      if(!dom.mindmapView.classList.contains('active') || !state.selectedId) return;
 
-      // Redo: Ctrl+Shift+Z
-      if(e.ctrlKey && e.shiftKey && e.key === 'Z') {
-        window.UndoManager.redo();
-        e.preventDefault();
-        return;
-      }
-
-      if(e.key==='e' || e.key==='E') {
-        if(state.selectedId) {
-          window.Editor.openEditor(state.selectedId);
-          e.preventDefault();
-        }
-      }
-
-      if(e.key==='c' || e.key==='C') {
-        if(state.selectedId) {
-          window.UndoManager.capture('add', {parentId: state.selectedId});
-          nodeOps.addChildOf(state.selectedId);
-          window.Storage.markDirty();
-          window.Render.renderMindMap();
-          window.Render.buildList();
-          e.preventDefault();
-        }
-      }
-
-      // P key: Create new Contact node as child of selected node
-      if(e.key==='p' || e.key==='P') {
-        if(state.selectedId) {
-          var parent = nodeOps.findNode(state.selectedId).node;
-          if(parent) {
-            window.UndoManager.capture('add', {parentId: state.selectedId, template: 'Contact'});
-            var contactNode = nodeOps.newNode('New Contact', 'Contact', parent);
-            parent.children.push(contactNode);
-            window.Storage.markDirty();
-            window.Render.renderMindMap();
-            window.Render.selectNode(contactNode.id);
-            window.Editor.openEditor(contactNode.id);
-            e.preventDefault();
-          }
-        }
-      }
-
-      if(e.key==='d' || e.key==='D') {
-        if(state.selectedId) {
-          nodeOps.tidySubtree(state.selectedId);
-          window.Storage.markDirty();
-          window.Render.renderMindMap();
-          e.preventDefault();
-        }
-      }
-
-      if(e.key==='h' || e.key==='H') {
-        if(state.selectedId) {
-          window.UndoManager.capture('highlight', {nodeId: state.selectedId});
-          nodeOps.toggleHighlightCascade(state.selectedId);
-          window.Storage.markDirty();
-          window.Render.renderMindMap();
-          window.Render.buildList();
-          e.preventDefault();
-        }
-      }
+      var id = state.selectedId, arrows = {arrowup:'up', arrowdown:'down', arrowleft:'left', arrowright:'right'};
+      if(arrows[k]) moveSelection(arrows[k]);
+      else if(k === 't') addCard(id, 'Note');
+      else if(k === 'm') addCard(id, 'Meeting');
+      else if(k === 'p') addCard(id, 'Household');
+      else if(k === 'c') addCard(id, dom.templateSelect.value);
+      else if(k === 'e') window.Editor.openEditor(id);
+      else if(k === 'f') dom.foldBtn.onclick();
+      else if(k === 'h') dom.toggleHighlightBtn.onclick();
+      else if(k === 'd') dom.distributeBtn.onclick();
+      else if(k === 'delete') removeCard(id);
+      else return;
+      e.preventDefault();
     });
   }
 
@@ -1073,21 +939,6 @@ window.Events = (function() {
     dom.viewMindBtn.onclick = switchToMind;
     dom.viewListBtn.onclick = switchToList;
     dom.viewAnalyticsBtn.onclick = switchToAnalytics;
-
-    dom.statusFilters.addEventListener('click', function(e) {
-      var b = e.target.closest('button');
-      if(!b) return;
-      utils.$('#statusFilters .btn').forEach(function(x){
-        x.classList.remove('active');
-      });
-      b.classList.add('active');
-      state.listFilter = b.dataset.filter;
-      window.Render.buildList();
-    });
-
-    dom.listSort.addEventListener('change', function() {
-      window.Render.buildList();
-    });
   }
 
   function initStageClick() {
@@ -1107,6 +958,7 @@ window.Events = (function() {
   return {
     switchToMind: switchToMind,
     switchToList: switchToList,
+    selectedHousehold: selectedHousehold,
     stageTransform: stageTransform,
     centerOnNode: centerOnNode,
     applyMapBackground: applyMapBackground,

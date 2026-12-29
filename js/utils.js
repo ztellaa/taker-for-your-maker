@@ -155,27 +155,33 @@ window.Utils = {
     return s;
   },
 
-  // Get today's date in ISO format
-  today: function() {
-    return new Date().toISOString().slice(0,10);
+  // Current date and time in Calgary, whatever the computer's own time zone.
+  // Returns {date:'YYYY-MM-DD', time:'HH:MM'}.
+  calgaryNow: function() {
+    var p = {};
+    new Intl.DateTimeFormat('en-CA', {timeZone:'America/Edmonton', year:'numeric', month:'2-digit', day:'2-digit',
+      hour:'2-digit', minute:'2-digit', hourCycle:'h23'}).formatToParts(new Date()).forEach(function(x) { p[x.type] = x.value; });
+    return {date: p.year+'-'+p.month+'-'+p.day, time: p.hour+':'+p.minute};
   },
 
-  // Advance date by number of days
+  // Today's date in Calgary, ISO format
+  today: function() {
+    return this.calgaryNow().date;
+  },
+
+  // Advance an ISO date by a number of days (calendar arithmetic, no time zones)
   advanceDate: function(ymd, days) {
-    try {
-      var d = new Date(ymd+'T00:00:00');
-      d.setDate(d.getDate()+days);
-      return d.toISOString().slice(0,10);
-    } catch(e) {
-      return ymd;
-    }
+    var d = new Date(ymd+'T00:00:00Z');
+    if(isNaN(d)) return ymd;
+    d.setUTCDate(d.getUTCDate()+days);
+    return d.toISOString().slice(0,10);
   },
 
   // Whole days between two ISO (YYYY-MM-DD) dates, b - a
   daysBetween: function(a, b) {
     try {
-      var da = new Date(a+'T00:00:00');
-      var db = new Date(b+'T00:00:00');
+      var da = new Date(a+'T00:00:00Z');
+      var db = new Date(b+'T00:00:00Z');
       return Math.round((db-da)/86400000);
     } catch(e) {
       return 0;

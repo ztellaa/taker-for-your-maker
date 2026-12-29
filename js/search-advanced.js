@@ -64,7 +64,9 @@ window.SearchAdvanced = (function() {
 
     // Map common field names
     var fieldMap = {
-      'template': node.template || '',
+      'template': (node.template || '') + (node.template === 'Household' ? ' Contact Client ' + (node.oldType || '') : ''),
+      'stage': node.template === 'Household' ? window.CRM.stageName(window.CRM.stageKey(node)) : window.CRM.labelName(node),
+      'branch': (window.CRM.placeUnder(node).branch || {name: ''}).name,
       'status': node.status || '',
       'title': node.title || '',
       'due': node.due || '',
@@ -108,6 +110,11 @@ window.SearchAdvanced = (function() {
         }
       }
     }
+
+    // Everyone in the household, not only the first person
+    (node.people || []).forEach(function(p) { Object.keys(p).forEach(function(k) { parts.push(String(p[k] || '')); }); });
+    if (node.crm && node.crm.displayName) parts.push(node.crm.displayName);
+    (node.slots || []).forEach(function(s) { parts.push(s.code + ' ' + (s.text || '')); });
 
     return parts.join(' ').toLowerCase();
   }

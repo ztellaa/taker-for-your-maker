@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<title>RBC Wealth Map – v14.2.1</title>
+<title>RBC Wealth Map – v15</title>
 <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -20,12 +20,13 @@
       <select id="templateSelect" title="Template">
         <option value="Task" selected>Task</option>
         <option value="Note">Note</option>
-        <option value="Contact">Contact</option>
-        <option value="Account">Account</option>
+        <option value="Household">Household</option>
+        <option value="Meeting">Meeting</option>
+        <option value="Gaps">Gaps</option>
         <option value="Sub-Tree">Sub-Tree</option>
       </select>
       <button class="btn" id="addChild" type="button">Add Card</button>
-      <label style="display:flex;gap:6px;align-items:center">Activity offset
+      <label style="display:flex;gap:6px;align-items:center" title="Days until a new task is due">Task due in (days)
         <input id="defaultOffset" type="number" min="0" value="7" style="width:60px" />
       </label>
       <button class="btn" id="editNode" type="button">Edit</button>
@@ -33,8 +34,12 @@
       <button class="btn" id="toggleHighlight" type="button">Flag</button>
       <button class="btn" id="foldBtn" type="button">Fold</button>
       <button class="btn danger" id="deleteNode" type="button">Delete</button>
+      <button class="btn accent" id="attemptBtn" type="button" title="Log an attempt to the selected household">Attempt</button>
+      <button class="btn accent" id="cairnBtn" type="button" title="Prompts for Cairn about the selected household">Cairn</button>
+      <button class="btn" id="rolesBtn" type="button" title="Say what each tree is for">Tree roles</button>
       <button class="btn" id="mailingBtn" type="button">Mailing</button>
-      <button class="btn" id="importBtn" type="button">Import</button>
+      <button class="btn" id="importBtn" type="button" title="Add leads from a CSV">Import leads</button>
+      <button class="btn" id="clientsBtn" type="button" title="Import the weekly Salesforce client list">Clients CSV</button>
       <div class="search-container">
         <input id="search" type="text" placeholder="Search nodes…" />
         <button class="btn small" id="searchHelpBtn" type="button" title="Search help">?</button>
@@ -44,8 +49,10 @@
       <div class="toggle" role="tablist" aria-label="View mode">
         <button class="btn active" id="viewMind" type="button">Mind Map</button>
         <button class="btn" id="viewList" type="button">Tasks</button>
-        <button class="btn" id="viewAnalytics" type="button">Analytics</button>
+        <button class="btn" id="viewAnalytics" type="button">Scorecard</button>
       </div>
+      <span class="today-count" title="Attempts today"><b id="todayCount">0 / 45</b><i><i id="todayBar"></i></i></span>
+      <button class="btn" id="muteBtn" type="button" aria-label="Mute goal sounds">🔊</button>
       <span id="undoIndicator" class="undo-indicator" title="Undo: Ctrl+Z, Redo: Ctrl+Shift+Z">0 undo</span>
       <button class="btn" id="shortcutsBtn" type="button" title="Keyboard shortcuts">⌨</button>
       <div class="toggle" aria-label="Zoom">
@@ -54,13 +61,15 @@
         <button class="btn" id="zoomIn" type="button">+</button>
       </div>
       <button class="btn" id="distributeBtn" type="button" title="Auto-arrange">Arrange</button>
-      <button class="btn accent" id="saveBtn" type="button">Save</button>
-      <button class="btn" id="loadBtn" type="button">Load</button>
+      <button class="btn accent" id="saveBtn" type="button" title="Download a copy. Changes are saved on their own.">Save</button>
+      <button class="btn" id="loadBtn" type="button" title="Open a save from any version">Load</button>
       <button class="btn" id="backupsBtn" type="button">Backups</button>
       <button class="btn" id="crmFolderBtn" type="button">CRM Folder</button>
-      <input type="file" id="fileInput" accept="application/json" style="display:none" />
+      <button class="btn" id="settingsBtn" type="button">Settings</button>
+      <input type="file" id="fileInput" accept=".json,application/json" style="display:none" />
     </div>
   </div>
+  <div id="notice" class="notice" hidden></div>
 </header>
 
 <main>
@@ -72,105 +81,20 @@
       </div>
     </div>
     <div class="stats-bar">
-      <div class="stat">
-        <span>Total Contacts:</span>
-        <span class="stat-value" id="statContacts">0</span>
-      </div>
-      <div class="stat">
-        <span>Total AUM:</span>
-        <span class="stat-value" id="statAUM">$0</span>
-      </div>
-      <div class="stat">
-        <span>Active Tasks:</span>
-        <span class="stat-value" id="statTasks">0</span>
-      </div>
-      <div class="stat">
-        <span>Touches:</span>
-        <span class="stat-value" id="statTouches">0</span>
-      </div>
+      <div class="stat"><span>Households:</span><span class="stat-value" id="statContacts">0</span></div>
+      <div class="stat"><span>Potential AUM:</span><span class="stat-value" id="statPotential">$0</span></div>
+      <div class="stat"><span>Won Clients AUM:</span><span class="stat-value" id="statWon">$0</span></div>
+      <div class="stat"><span>Open tasks:</span><span class="stat-value" id="statTasks">0</span></div>
     </div>
   </section>
   <section id="listView" aria-label="Task List">
     <div class="list-toolbar">
-      <select id="listSort">
-        <option value="due">Sort by due date</option>
-        <option value="status">Sort by status</option>
-        <option value="title">Sort by title</option>
-      </select>
-      <div class="toggle" id="statusFilters" aria-label="Task filters">
-        <button class="btn active" data-filter="now" type="button">Now</button>
-        <button class="btn" data-filter="todo" type="button">To do</button>
-        <button class="btn" data-filter="inprogress" type="button">In progress</button>
-        <button class="btn" data-filter="blocked" type="button">Blocked</button>
-        <button class="btn" data-filter="done" type="button">Done</button>
-        <button class="btn" data-filter="overdue" type="button">Overdue</button>
-      </div>
-      <button class="btn" id="expandAll" type="button">Expand all</button>
-      <button class="btn" id="collapseAll" type="button">Collapse all</button>
+      <div class="toggle" id="statusFilters" aria-label="Task filters"></div>
     </div>
     <div class="list" id="taskList"></div>
   </section>
   <section id="analyticsView" aria-label="Analytics Dashboard">
-    <div class="analytics-container">
-      <h2>Weekly Business Development Tracking</h2>
-      <p class="muted">Touch data syncs with weekly tracker (localStorage: bd_week_YYYY-MM-DD)</p>
-      <div class="analytics-grid">
-        <div class="analytics-card">
-          <h3>📞 Calls</h3>
-          <div class="analytics-stat">
-            <div class="stat-label">Today</div>
-            <div class="stat-value" id="calls-today">0/20</div>
-          </div>
-          <div class="analytics-stat">
-            <div class="stat-label">This Week</div>
-            <div class="stat-value" id="calls-week">0/100</div>
-          </div>
-        </div>
-        <div class="analytics-card">
-          <h3>💼 LinkedIn</h3>
-          <div class="analytics-stat">
-            <div class="stat-label">Today</div>
-            <div class="stat-value" id="linkedin-today">0/20</div>
-          </div>
-          <div class="analytics-stat">
-            <div class="stat-label">This Week</div>
-            <div class="stat-value" id="linkedin-week">0/100</div>
-          </div>
-        </div>
-        <div class="analytics-card">
-          <h3>📧 Emails</h3>
-          <div class="analytics-stat">
-            <div class="stat-label">Today</div>
-            <div class="stat-value" id="emails-today">0/20</div>
-          </div>
-          <div class="analytics-stat">
-            <div class="stat-label">This Week</div>
-            <div class="stat-value" id="emails-week">0/100</div>
-          </div>
-        </div>
-        <div class="analytics-card">
-          <h3>All-Time Averages (per day)</h3>
-          <div class="analytics-stats-row">
-            <div class="analytics-stat">
-              <div class="stat-label">Calls</div>
-              <div class="stat-value" id="calls-avg">0.0</div>
-            </div>
-            <div class="analytics-stat">
-              <div class="stat-label">LinkedIn</div>
-              <div class="stat-value" id="linkedin-avg">0.0</div>
-            </div>
-            <div class="analytics-stat">
-              <div class="stat-label">Emails</div>
-              <div class="stat-value" id="emails-avg">0.0</div>
-            </div>
-          </div>
-        </div>
-      </div>
-      <div class="muted" style="margin-top: 20px; text-align: center">
-        Viewing current week: <span id="analytics-week-label">—</span><br>
-        Full tracker available at: <a href="../import/weekly_business_development_checklist.html" target="_blank">weekly_business_development_checklist.html</a>
-      </div>
-    </div>
+    <div class="analytics-container" id="scorecard"></div>
   </section>
 </main>
 
@@ -180,12 +104,8 @@
     <h3 id="editorTitle">Edit Node</h3>
     <div class="grid2">
       <div class="field"><label for="f_title">Title</label><input id="f_title" /></div>
-      <div class="field"><label for="f_template">Template</label><select id="f_template"></select></div>
+      <div class="field"><label for="f_template">Card type</label><select id="f_template"></select></div>
       <div class="field"><label for="f_status">Status</label><select id="f_status">
-        <option value="todo">To do</option>
-        <option value="inprogress">In progress</option>
-        <option value="blocked">Blocked</option>
-        <option value="done">Done</option>
       </select></div>
       <div class="field"><label for="f_due">Due date</label><input id="f_due" type="date" /></div>
       <div class="field"><label for="f_lastcontact">Last Contact</label><input id="f_lastcontact" type="date" /></div>
@@ -198,14 +118,6 @@
         <option value="biannually">Bi-Annually</option>
         <option value="annually">Annually</option>
       </select></div>
-      <div class="field" id="availableDetailsField" style="grid-column:1 / -1;display:none">
-        <label>Channel</label>
-        <div class="touch-checkboxes">
-          <label class="touch-check"><input type="radio" name="taskTouchType" id="touch_calls" value="calls" /><span>📞 Call</span></label>
-          <label class="touch-check"><input type="radio" name="taskTouchType" id="touch_linkedin" value="linkedin" /><span>💼 LinkedIn</span></label>
-          <label class="touch-check"><input type="radio" name="taskTouchType" id="touch_emails" value="emails" /><span>📧 Email</span></label>
-        </div>
-      </div>
       <div class="field"><label>Frame Color</label><div id="colorPalette" class="palette"></div></div>
       <div class="field"><label>Background Color</label><div id="bgColorPalette" class="palette"></div></div>
       <div class="field" style="grid-column:1 / -1">
@@ -213,15 +125,14 @@
         <textarea id="f_notes" rows="3" placeholder="Details, next steps, context"></textarea>
       </div>
     </div>
-    <h3 style="margin-top:20px">Record fields</h3>
-    <div id="kvArea"></div>
-    <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
-      <button class="btn" id="addKV" type="button">Add field</button>
-      <button class="btn" id="importAccounts" type="button" title="Import CSV">Import CSV</button>
+    <div id="recordFields">
+      <h3 style="margin-top:20px">Record fields</h3>
+      <div id="kvArea"></div>
+      <div style="margin-top:8px"><button class="btn" id="addKV" type="button">Add field</button></div>
     </div>
+    <div id="extraArea" class="extra-area"></div>
     <div class="actions">
       <button class="btn" id="cancelEdit" type="button">Cancel</button>
-      <button class="btn" id="successBtn" type="button" style="display:none;background:#10b981;color:#fff;border-color:#10b981">Success!</button>
       <button class="btn accent" id="saveEdit" type="button">Save</button>
     </div>
   </div>
@@ -257,7 +168,7 @@
     <div class="field">
       <label>Audience</label>
       <select id="audience">
-        <option value="allContacts">All Contacts</option>
+        <option value="allContacts">All households</option>
         <option value="byTags">By Tags…</option>
         <option value="byTier">By Tier…</option>
       </select>
@@ -281,11 +192,11 @@
 <!-- Import Modal -->
 <div class="modal-backdrop" id="importBackdrop" aria-hidden="true">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="importTitle">
-    <h3 id="importTitle">Import Contacts from CSV</h3>
+    <h3 id="importTitle">Import leads from CSV</h3>
     <div class="field">
-      <label>Template (recognized columns: Name or First Name/Last Name, Email, Phone, Notes)</label>
-      <textarea id="importTemplateBox" rows="3" readonly style="font-family:monospace">Name,Email,Phone,Notes
-John Smith,john@example.com,555-123-4567,Met at the Q1 conference</textarea>
+      <label>Template (recognized columns: Name or First Name/Last Name, Email, Phone, LinkedIn, Notes)</label>
+      <textarea id="importTemplateBox" rows="3" readonly style="font-family:monospace">Name,Email,Phone,LinkedIn,Notes
+John Smith,john@example.com,555-123-4567,https://www.linkedin.com/in/example,Met at the Q1 conference</textarea>
       <button class="btn" id="copyImportTemplateBtn" type="button" style="margin-top:8px">Copy Template</button>
     </div>
     <div class="field">
@@ -318,7 +229,7 @@ John Smith,john@example.com,555-123-4567,Met at the Q1 conference</textarea>
       <h4>Field-Specific Search</h4>
       <p>Search specific fields using <strong>field:value</strong> syntax:</p>
       <code>Email:john@example.com</code><br>
-      <code>template:Client</code><br>
+      <code>template:Household</code><br>
       <code>status:A-tier</code><br>
       <code>title:Follow up</code>
 
@@ -333,11 +244,11 @@ John Smith,john@example.com,555-123-4567,Met at the Q1 conference</textarea>
 
       <h4>Multi-Criteria Search</h4>
       <p>Combine multiple criteria with spaces (AND logic):</p>
-      <code>template:Client status:A-tier</code><br>
-      <code>template:Opportunity AUM:&gt;500000</code>
+      <code>stage:Lead status:A-tier</code><br>
+      <code>branch:COI AUM:&gt;500000</code>
 
       <h4>Available Fields</h4>
-      <p>template, status, title, due, notes, freq, Email, Cell Number, AUM, Birthday, Last Contact, Next Contact, Tags, and any custom fields</p>
+      <p>template, stage, branch, status, title, due, notes, freq, Email, Cell Number, AUM, Birthday, Last Contact, Next Contact, Tags, and any custom fields</p>
     </div>
     <div class="actions">
       <button class="btn accent" id="closeSearchHelp" type="button">Got it</button>
@@ -385,7 +296,15 @@ John Smith,john@example.com,555-123-4567,Met at the Q1 conference</textarea>
         </div>
         <div class="shortcut-item">
           <kbd>T</kbd>
-          <span>Log a completed Task (Contact/Sub-Tree)</span>
+          <span>Add a note to a household</span>
+        </div>
+        <div class="shortcut-item">
+          <kbd>M</kbd>
+          <span>Add a meeting to a household</span>
+        </div>
+        <div class="shortcut-item">
+          <kbd>P</kbd>
+          <span>Add a household</span>
         </div>
       </div>
       <div class="shortcut-section">
@@ -400,10 +319,10 @@ John Smith,john@example.com,555-123-4567,Met at the Q1 conference</textarea>
         </div>
       </div>
       <div class="shortcut-section">
-        <h4>Search</h4>
+        <h4>Search and windows</h4>
         <div class="shortcut-item">
           <kbd>Esc</kbd>
-          <span>Clear search (in search box)</span>
+          <span>Clear the search, or close the open window</span>
         </div>
       </div>
     </div>
@@ -436,21 +355,41 @@ John Smith,john@example.com,555-123-4567,Met at the Q1 conference</textarea>
   </div>
 </div>
 
-<div class="hint" id="hint">v14.2.1: Editor titles • Selection highlight fixes • Backups scroll fix • Contact bg rollback</div>
+<!-- One general window: tree roles, imports, clients, Cairn, settings -->
+<div class="modal-backdrop" id="popupBackdrop" aria-hidden="true">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="popupTitle">
+    <h3 id="popupTitle"></h3>
+    <div id="popupBody"></div>
+    <div class="actions" id="popupActions"></div>
+  </div>
+</div>
+
+<!-- Attempt window. Not a modal: the map and list stay usable behind it -->
+<div class="attempt-window" id="attemptWindow" role="dialog" aria-label="Attempt" hidden></div>
+<input type="file" id="clientsFile" accept=".csv" style="display:none" />
 
 <!-- Load modules in dependency order -->
 <script src="js/config.js"></script>
+<script src="js/crm-config.js"></script>
 <script src="js/utils.js"></script>
 <script src="js/validation.js"></script>
 <script src="js/dom-refs.js"></script>
 <script src="js/state.js"></script>
 <script src="js/undo.js"></script>
+<script src="js/crm.js"></script>
 <script src="js/node-operations.js"></script>
-<script src="js/render.js"></script>
-<script src="js/storage.js"></script>
+<script src="js/importer.js"></script>
 <script src="js/file-persistence.js"></script>
-<script src="js/analytics.js"></script>
+<script src="js/storage.js"></script>
+<script src="js/render.js"></script>
 <script src="js/touch-tracker.js"></script>
+<script src="js/attempt.js"></script>
+<script src="js/card-forms.js"></script>
+<script src="js/worklist.js"></script>
+<script src="js/import-ui.js"></script>
+<script src="js/clients.js"></script>
+<script src="js/cairn.js"></script>
+<script src="js/scorecard.js"></script>
 <script src="js/editor.js"></script>
 <script src="js/modals.js"></script>
 <script src="js/events.js"></script>

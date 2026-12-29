@@ -82,8 +82,7 @@
   
   .toolbar{
     display:grid;
-    grid-template-columns:1fr auto;
-    gap:12px;
+    gap:8px;
     align-items:center;
   }
   
@@ -172,8 +171,10 @@
     color:white;
   }
   
+  body{ display:flex; flex-direction:column; }
   main{
-    height:calc(100vh - 120px);
+    flex:1;
+    min-height:0;
     display:grid;
   }
   
@@ -389,7 +390,7 @@
     border-radius:10px;
     padding:12px;
     display:grid;
-    grid-template-columns:auto 1fr auto;
+    grid-template-columns:1fr auto;
     gap:10px;
     align-items:center;
     transition: all .2s ease;
@@ -617,7 +618,7 @@
   .floating-popup {
     position: fixed;
     bottom: 24px;
-    right: 24px;
+    left: 24px;
     width: min(340px, calc(100vw - 48px));
     background: var(--panel);
     color: var(--text);
@@ -625,7 +626,7 @@
     border-radius: 12px;
     box-shadow: 0 8px 24px rgba(0,0,0,.4);
     padding: 16px 18px;
-    z-index: 2500;
+    z-index: 1400;
   }
 
   .floating-popup[hidden] {
@@ -955,23 +956,6 @@
     border-color: #4CAF50 !important;
   }
 
-  /* Completed but not marked successful ("Success!" button not used) -
-     background is not !important for the same reason as .task-done above */
-  .node.task-unsuccessful {
-    background: linear-gradient(135deg, #4d3319, #3d260f);
-    border-color: #7a5220 !important;
-  }
-
-  .node.task-unsuccessful:hover {
-    border-color: #f59e0b !important;
-  }
-
-  /* Field text on done/unsuccessful Task cards */
-  .node.task-done .kv,
-  .node.task-unsuccessful .kv {
-    color: #000000;
-  }
-
   /* Disabled channel radio buttons */
   .touch-check:has(input:disabled) {
     opacity: 0.5;
@@ -1051,3 +1035,92 @@
   .node {
     z-index: 1;
   }
+
+  /* ---------- Version 15 ---------- */
+  .notice{ margin-top:10px; padding:8px 12px; background:#3a2d05; border:1px solid #7a5c0a; border-radius:8px; font-size:13px; }
+  .notice[hidden]{ display:none; }
+  button.link{ background:none; border:0; padding:0; color:#7cc4ff; font:inherit; text-decoration:underline; cursor:pointer; }
+  .today-count{ display:inline-flex; flex-direction:column; gap:3px; font-size:13px; min-width:56px; text-align:center; }
+  .today-count i, .target i{ display:block; height:4px; border-radius:2px; background:var(--border); overflow:hidden; }
+  .today-count i i, .target i i{ background:var(--accent-2); width:0; }
+
+  #mindmapView.active{ display:flex; flex-direction:column; min-height:0; }
+  .stage-wrap{ flex:1; height:auto; min-height:0; }
+  #listView{ overflow:auto; }
+  .list-toolbar .toggle{ flex-wrap:wrap; }
+
+  .node a:not(.chip){ color:#6db8ff; text-decoration:none; }
+  .card-body{ width:100%; overflow-wrap:anywhere; }
+  .contact-info, .card-text{ margin-top:6px; font-size:13px; font-weight:400; color:#d2d7e2; white-space:pre-line; }
+  .counters-card{ font-size:12px; color:#d2d7e2; margin-top:6px; }
+  .red, .counters .red{ color:#ff6b6b; }
+  .green{ color:var(--accent-2); }
+  .chip.role{ background:rgba(0,115,204,.25); border-color:#0073cc; }
+  .chip.late{ background:rgba(239,68,68,.18); border-color:#b33; color:#ffb4b4; }
+  .chip.aum, .aum-line{ color:var(--accent-2); }
+  .chip.client{ background:rgba(139,92,246,.25); border-color:#8b5cf6; }
+  .chip.nextchip{ background:#fedf01; color:#111; border-color:#fedf01; }
+  .aum-line{ margin-top:8px; font-size:13px; font-weight:600; }
+  .aum-line.won{ color:#7cc4ff; }
+  .node.dark-card{ background:#3d0508; }
+  .node.moved-card{ background:linear-gradient(135deg,#6b5500,#463800); }
+
+  .block-head{ display:flex; align-items:baseline; gap:12px; margin-top:12px; }
+  .block-head h3{ margin:0; font-size:16px; }
+  .row .goal{ font-size:14px; }
+  .row .goal.due{ color:#ffd479; }
+  .row.next{ border-color:#fedf01; }
+  .row.ask{ border-color:var(--warning); }
+  .foot{ margin:12px 4px; }
+
+  .attempt-window{ position:fixed; right:20px; bottom:20px; width:min(400px,calc(100vw - 40px)); max-height:80vh; overflow:auto; z-index:1500; background:var(--panel); border:2px solid var(--rbc-light-blue); border-radius:14px; padding:14px 16px; box-shadow:0 12px 40px rgba(0,0,0,.6); display:flex; flex-direction:column; gap:8px; font-size:14px; }
+  .attempt-window[hidden]{ display:none; }
+  .attempt-window a{ color:#6db8ff; }
+  .attempt-window textarea, .attempt-window input:not([type=radio]):not([type=checkbox]){ width:100%; background:var(--panel-2); color:var(--text); border:1px solid var(--border); border-radius:8px; padding:8px; font:inherit; }
+  .aw-head{ display:flex; justify-content:space-between; align-items:center; font-size:16px; }
+  .aw-actions{ display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .aw-actions .btn{ padding:12px; font-size:15px; }
+  .btn.success{ background:#0b7a55; border-color:#0b7a55; color:#fff; }
+  .miss{ display:grid; gap:6px; }
+  .lastnote{ border-left:3px solid var(--border); padding-left:8px; }
+  .radios{ display:flex; gap:14px; flex-wrap:wrap; }
+  .radios label, label.check{ display:inline-flex; gap:6px; align-items:center; font-size:14px; text-transform:none; letter-spacing:0; color:var(--text); }
+
+  .modal.wide{ width:min(1100px,100%); }
+  .extra-area textarea, #popupBody textarea{ width:100%; background:var(--panel-2); color:var(--text); border:1px solid var(--border); border-radius:8px; padding:8px; font-size:14px; font-family:inherit; }
+  .extra-area h3, #popupBody h3{ margin:20px 0 10px; }
+  .field input[type=checkbox]{ width:auto; }
+  .bio-actions{ display:flex; gap:6px; flex-wrap:wrap; margin-top:16px; }
+  details.bio{ border-top:1px solid var(--border); margin-top:12px; padding-top:8px; }
+  details.bio summary{ cursor:pointer; font-weight:600; margin-bottom:8px; }
+  .bio-line{ font-size:13px; padding:4px 0; border-bottom:1px solid var(--border); white-space:pre-line; }
+  .bio-note{ margin-bottom:10px; }
+  .person-row{ border:1px solid var(--border); border-radius:10px; padding:12px; margin-bottom:10px; }
+  .counters{ display:flex; gap:18px; flex-wrap:wrap; font-size:14px; }
+  .callout{ background:#2f2a10; border:1px solid #7a5c0a; border-radius:8px; padding:8px 12px; margin:12px 0; font-size:14px; }
+  .callout.good{ background:#0d2f22; border-color:#0b7a55; }
+  .callout.bad{ background:#3d0d10; border-color:#b33; }
+  .gap{ border-left:4px solid #888; padding:3px 8px; margin:4px 0; font-size:13px; }
+  .gap.red{ border-color:var(--danger); color:inherit; } .gap.amber{ border-color:var(--warning); } .gap.green{ border-color:var(--success); color:inherit; }
+  .gap-slot{ margin-bottom:12px; } .gap-slot select{ width:100%; } .gap-slot p{ margin:4px 0; }
+  .role-row{ display:flex; gap:10px; align-items:center; padding:4px 0; }
+  .role-row.need{ background:rgba(245,158,11,.12); border-radius:6px; }
+  .grow{ flex:1; min-width:0; }
+  .report table{ width:100%; font-size:14px; } .report td:last-child{ text-align:right; }
+  .cairn{ display:grid; grid-template-columns:230px 1fr; gap:14px; }
+  .cairn-list{ display:flex; flex-direction:column; gap:6px; } .cairn-list .btn{ text-align:left; }
+  #cairnText{ font-family:ui-monospace,Consolas,monospace; font-size:12px; }
+  .block-times{ display:flex; gap:8px; align-items:center; }
+  .score{ border-collapse:collapse; width:100%; margin:12px 0; }
+  .score th, .score td{ padding:7px 10px; border-bottom:1px solid var(--border); text-align:right; }
+  .score th:first-child, .score td:first-child{ text-align:left; }
+  .target{ display:grid; grid-template-columns:1fr auto; gap:2px 8px; margin:8px 0; font-size:14px; } .target i{ grid-column:1/-1; }
+  .fireworks{ position:fixed; inset:0; z-index:5000; pointer-events:none; }
+  .goal-banner{ position:fixed; top:38%; left:50%; transform:translate(-50%,-50%); z-index:5001; pointer-events:none; font-weight:800; font-size:40px; color:#fedf01; text-shadow:0 4px 24px #000; text-align:center; }
+  .goal-banner.level3{ font-size:56px; } .goal-banner.level4{ font-size:76px; }
+  @media (max-width:800px){ .cairn, .grid2{ grid-template-columns:1fr; } }
+  .toast{ pointer-events:none; right:auto; }
+  .rbc-branding{ margin-bottom:6px; padding-bottom:6px; }
+  header{ padding:8px 16px; }
+  .toolbar .btn, .toolbar select, .toolbar input{ padding:6px 10px; font-size:13px; }
+  .kv-line input{ background:var(--panel-2); color:var(--text); border:1px solid var(--border); border-radius:8px; padding:8px 10px; font-size:14px; min-width:0; }

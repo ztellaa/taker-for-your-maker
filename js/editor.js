@@ -9,8 +9,7 @@ window.Editor = (function() {
   // Validation state
   var validationErrors = {};
   var currentNodeTemplate = null;
-  var originalLastContact = null;
-  var originalFrameColor = null;
+  var pendingNewId = null; // a card created just to be edited: Cancel removes it
   var currentNodeId = null;
 
   // Show validation error for a field
@@ -134,7 +133,7 @@ window.Editor = (function() {
   }
 
   function rebuildTemplateSelect(sel) {
-    sel.innerHTML = '<option value="Task">Task</option><option value="Note">Note</option><option value="Contact">Contact</option><option value="Account">Account</option><option value="Sub-Tree">Sub-Tree</option>';
+    sel.innerHTML = '<option value="Household">Household</option><option value="Note">Note</option><option value="Task">Task</option><option value="Gaps">Gaps</option><option value="Meeting">Meeting</option><option value="Sub-Tree">Sub-Tree</option>';
   }
 
   function addKVRow(k, v) {
@@ -162,13 +161,13 @@ window.Editor = (function() {
   }
 
   function setStatusOptions(tmpl, current) {
-    var taskOpts = ['todo','inprogress','blocked','done'];
+    var taskOpts = ['open','done','cancelled'];
     var tierOpts = ['A-tier','B-tier','C-tier','Dormant'];
     var opts = [];
 
     if(tmpl === 'Task') {
       opts = taskOpts;
-    } else if(tmpl === 'Contact') {
+    } else if(tmpl === 'Household') {
       opts = tierOpts;
     } else {
       opts = [];
@@ -187,67 +186,32 @@ window.Editor = (function() {
     }
   }
 
-  function applyVisibility(tmpl, node) {
-    var freqField = dom.f_freq.closest('.field');
-    var dueField = dom.f_due.closest('.field');
-    var lastContactField = dom.f_lastcontact.closest('.field');
-    var nextContactField = dom.f_nextcontact.closest('.field');
-    var statusField = dom.f_status.closest('.field');
-    var titleField = dom.f_title.closest('.field');
+  function show(el, on) { el.style.display = on ? '' : 'none'; }
 
-    var isContactTemplate = (tmpl === 'Contact');
-    var isTaskTemplate = (tmpl === 'Task');
-
-    // v13.0.6: Hide title field for Contact (auto-generated from First Name + Last Name)
-    titleField.style.display = isContactTemplate ? 'none' : '';
-
-    // Contact Frequency - only for Contact
-    freqField.style.display = isContactTemplate ? '' : 'none';
-
-    // Due date - for Task
-    dueField.style.display = isTaskTemplate ? '' : 'none';
-
-    statusField.style.display = '';
-
-    // Last/Next Contact - for Contact
-    lastContactField.style.display = isContactTemplate ? '' : 'none';
-    nextContactField.style.display = isContactTemplate ? '' : 'none';
-
-    // Channel (radio buttons) - for Task template
-    if(dom.availableDetailsField) {
-      dom.availableDetailsField.style.display = isTaskTemplate ? '' : 'none';
-
-      // Set channel availability based on parent Contact
-      if(isTaskTemplate && node) {
-        var channels = nodeOps.getAvailableChannels(node);
-
-        if(dom.touch_calls) {
-          dom.touch_calls.disabled = !channels.call;
-          dom.touch_calls.parentElement.style.opacity = channels.call ? '1' : '0.5';
-        }
-        if(dom.touch_linkedin) {
-          dom.touch_linkedin.disabled = !channels.linkedin;
-          dom.touch_linkedin.parentElement.style.opacity = channels.linkedin ? '1' : '0.5';
-        }
-        if(dom.touch_emails) {
-          dom.touch_emails.disabled = !channels.email;
-          dom.touch_emails.parentElement.style.opacity = channels.email ? '1' : '0.5';
-        }
-      }
-    }
-
-    // Success! button - Task only
-    if(dom.successBtn) {
-      dom.successBtn.style.display = isTaskTemplate ? '' : 'none';
-    }
+  function applyVisibility(tmpl) {
+    var isHousehold = tmpl === 'Household', isTask = tmpl === 'Task';
+    var plain = isTask || tmpl === 'Sub-Tree';
+    show(dom.f_title.closest('.field'), !isHousehold && tmpl !== 'Gaps' && tmpl !== 'Meeting'); // a household is named after its people
+    show(dom.f_freq.closest('.field'), isHousehold);
+    show(dom.f_due.closest('.field'), isTask);
+    show(dom.f_status.closest('.field'), isHousehold || isTask);
+    dom.f_status.closest('.field').querySelector('label').textContent = isHousehold ? 'Relationship tier' : 'Status';
+    show(dom.f_lastcontact.closest('.field'), isHousehold);
+    show(dom.f_nextcontact.closest('.field'), isHousehold);
+    show(dom.f_notes.closest('.field'), tmpl !== 'Gaps');
+    dom.f_notes.rows = tmpl === 'Note' ? 12 : 3;
+    dom.f_notes.closest('.field').querySelector('label').textContent = isHousehold ? 'Add a note (for information only)' : 'Notes';
+    show(dom.recordFields, isHousehold || plain);
   }
 
-  function openEditor(id) {
+  function openEditor(id, opts) {
     var node = nodeOps.findNode(id).node;
     if(!node) return;
+    pendingNewId = opts && opts.isNew ? id : null;
+    var noteOptions = opts || {};
 
     if(dom.editorTitle) {
-      dom.editorTitle.textContent = 'Edit Node - ' + (node.title || 'Untitled');
+      dom.editorTitle.textContent = 'Edit ' + (node.isRoot ? 'root' : node.template) + ' - ' + (node.title || 'Untitled');
     }
 
     // Reset validation state
@@ -255,19 +219,16 @@ window.Editor = (function() {
     currentNodeTemplate = node.template;
     currentNodeId = id;
 
-    // Track original Last Contact for touch detection
-    originalLastContact = utils.normalizeDate((node.fields && node.fields['Last Contact']) || '');
-    originalFrameColor = node.color;
-
     dom.f_title.value = node.title || '';
     dom.f_due.value = node.due || '';
-    dom.f_notes.value = node.notes || '';
+    dom.f_notes.value = node.template === 'Household' ? '' : (node.notes || '');
     rebuildTemplateSelect(dom.f_template);
     dom.f_template.value = node.template || '';
+    dom.f_template.disabled = true; // a card's type is chosen when it is added
     dom.f_freq.value = node.freq || '';
 
     // Set contact dates if they exist
-    dom.f_lastcontact.value = originalLastContact;
+    dom.f_lastcontact.value = utils.normalizeDate((node.fields && node.fields['Last Contact']) || '');
     dom.f_nextcontact.value = utils.normalizeDate((node.fields && node.fields['Next Contact']) || '');
 
     buildPalette(node.color);
@@ -275,7 +236,7 @@ window.Editor = (function() {
     dom.kvArea.innerHTML = '';
     var entries = Object.entries(node.fields||{}).filter(function(entry){
       // Filter out fields we handle separately
-      return ['Last Contact','Next Contact','Channel'].indexOf(entry[0])===-1;
+      return ['Last Contact','Next Contact'].indexOf(entry[0])===-1;
     });
     if(entries.length===0) {
       addKVRow('','');
@@ -286,33 +247,13 @@ window.Editor = (function() {
     }
 
     setStatusOptions(node.template, node.status||'');
-    applyVisibility(node.template, node);
-
-    // Restore Channel radio selection for Task
-    var savedChannel = (node.fields && node.fields['Channel']) || '';
-    if(dom.touch_calls) dom.touch_calls.checked = (savedChannel === 'calls');
-    if(dom.touch_linkedin) dom.touch_linkedin.checked = (savedChannel === 'linkedin');
-    if(dom.touch_emails) dom.touch_emails.checked = (savedChannel === 'emails');
-
-    // Auto-calculate Next Contact when Last Contact changes
-    dom.f_lastcontact.onchange = function() {
-      if (this.value) {
-        var lastContact = new Date(this.value);
-        var offsetDays = parseInt(dom.defaultOffsetInput.value) || 7;
-        var nextContact = new Date(lastContact);
-        nextContact.setDate(nextContact.getDate() + offsetDays);
-
-        var year = nextContact.getFullYear();
-        var month = String(nextContact.getMonth() + 1).padStart(2, '0');
-        var day = String(nextContact.getDate()).padStart(2, '0');
-        dom.f_nextcontact.value = year + '-' + month + '-' + day;
-      }
-    };
+    applyVisibility(node.template);
+    window.CardForms.fill(node, noteOptions);
 
     dom.f_template.onchange = function() {
       currentNodeTemplate = dom.f_template.value;
       setStatusOptions(dom.f_template.value, dom.f_status.value);
-      applyVisibility(dom.f_template.value, node);
+      applyVisibility(dom.f_template.value);
       validationErrors = {};
       utils.$$('.kv-line', dom.kvArea).forEach(function(line) {
         showFieldError(line, null);
@@ -321,13 +262,9 @@ window.Editor = (function() {
 
     dom.editorBackdrop.style.display = 'flex';
     dom.editorBackdrop.setAttribute('aria-hidden','false');
-    dom.importAccountsBtn.style.display = (node.template==='Account') ? 'inline-flex' : 'none';
-    dom.importAccountsBtn.onclick = function() {
-      alert('CSV import functionality - ready for implementation');
-    };
-
-    function performSave(markSuccessful) {
-      window.UndoManager.capture('edit', {nodeId: node.id, title: node.title});
+    function performSave() {
+      var problem = window.CardForms.check(node);
+      if(problem) { alert(problem); return; }
 
       var tempNode = {
         template: dom.f_template.value || node.template,
@@ -350,6 +287,11 @@ window.Editor = (function() {
       }
 
       var validationResult = window.Validation.validateNode(tempNode);
+      // Old details that were already there don't block a save. New ones do.
+      Object.keys(validationResult.errors).forEach(function(k) {
+        if(String((node.fields && node.fields[k]) || '') === String(tempNode.fields[k])) delete validationResult.errors[k];
+      });
+      validationResult.valid = !Object.keys(validationResult.errors).length;
       if(!validationResult.valid) {
         utils.$$('.kv-line', dom.kvArea).forEach(function(line) {
           var fieldName = utils.$('input[data-k]', line).value.trim();
@@ -357,36 +299,21 @@ window.Editor = (function() {
             showFieldError(line, validationResult.errors[fieldName]);
           }
         });
-        alert('Please fix validation errors before saving.');
+        alert('Please fix these before saving:\n\n' + Object.keys(validationResult.errors).map(function(k) { return k + ': ' + validationResult.errors[k]; }).join('\n'));
         return;
       }
 
+      window.UndoManager.capture('edit', {nodeId: node.id, title: node.title});
       var prevTemplate = node.template;
 
-      // v13.0.6: For Contact, auto-generate title from First Name + Last Name
-      if(dom.f_template.value === 'Contact' || node.template === 'Contact') {
-        // Get names from KV fields
-        var firstName = '', lastName = '';
-        utils.$$('.kv-line', dom.kvArea).forEach(function(line) {
-          var k = utils.$('input[data-k]', line).value.trim();
-          var v = utils.$('input[data-v]', line).value.trim();
-          if(k === 'First Name') firstName = v;
-          if(k === 'Last Name') lastName = v;
-        });
-        var generatedTitle = (firstName + ' ' + lastName).trim();
-        node.title = generatedTitle || 'Contact';
-      } else {
-        node.title = dom.f_title.value.trim() || 'Untitled';
-      }
+      if(node.template !== 'Household') node.title = dom.f_title.value.trim() || node.title || 'Untitled';
       node.due = dom.f_due.value;
-      node.notes = dom.f_notes.value.trim();
+      noteOptions.before = node.notes;
+      if(node.template !== 'Household') node.notes = dom.f_notes.value.trim();
       node.template = dom.f_template.value || prevTemplate;
       node.freq = dom.f_freq.value || '';
 
-      if(markSuccessful) {
-        node.status = 'done';
-        node.successful = true;
-      } else if(!dom.f_status.disabled) {
+      if(!dom.f_status.disabled) {
         node.status = dom.f_status.value;
       }
 
@@ -426,46 +353,56 @@ window.Editor = (function() {
         node.fields['Next Contact'] = dom.f_nextcontact.value || '';
       }
 
-      // Save Channel for Task template
-      if(dom.availableDetailsField && dom.availableDetailsField.style.display !== 'none') {
-        var checkedChannel = document.querySelector('input[name="taskTouchType"]:checked');
-        node.fields['Channel'] = checkedChannel ? checkedChannel.value : '';
-      }
-
       nodeOps.ensureTags(node);
-      if(node.template === 'Contact' && state.selectedPaletteColor && state.selectedPaletteColor !== originalFrameColor) {
-        node.colorIsCustom = true;
-      }
       node.color = state.selectedPaletteColor || node.color;
       node.bgColor = selectedBgColor || null;
 
       dom.editorBackdrop.style.display = 'none';
       dom.editorBackdrop.setAttribute('aria-hidden','true');
 
-      // Handle Task completion side effects (Last Contact stamp, Analytics)
-      if(node.template === 'Task') {
-        nodeOps.applyTaskCompletion(node);
-      }
-
-      // Handle Note roll-up
-      if(node.template === 'Note') {
-        nodeOps.rollUpNote(node);
-      }
+      pendingNewId = null;
+      window.CardForms.save(node, noteOptions, dom.f_notes.value.trim());
 
       window.Storage.markDirty();
       window.Render.renderMindMap();
       window.Render.buildList();
     }
 
-    dom.saveEditBtn.onclick = function() { performSave(false); };
-    if(dom.successBtn) {
-      dom.successBtn.onclick = function() { performSave(true); };
-    }
+    dom.saveEditBtn.onclick = performSave;
+    dom.cancelEditBtn.onclick = closeEditor;
+  }
 
-    dom.cancelEditBtn.onclick = function() {
-      dom.editorBackdrop.style.display = 'none';
-      dom.editorBackdrop.setAttribute('aria-hidden','true');
-    };
+  function closeEditor() {
+    dom.editorBackdrop.style.display = 'none';
+    dom.editorBackdrop.setAttribute('aria-hidden','true');
+    if(pendingNewId) {
+      var f = nodeOps.findNode(pendingNewId);
+      if(f.node && f.parent) {
+        f.parent.children = f.parent.children.filter(function(c) { return c !== f.node; });
+        state.selectedId = f.parent.id;
+        window.UndoManager.discard();
+        window.Storage.markDirty();
+        window.Render.renderMindMap();
+        window.Render.buildList();
+      }
+      pendingNewId = null;
+    }
+  }
+
+  // Create a card and open it. Cancelling removes it again.
+  function createAndEdit(parent, template, opts) {
+    window.UndoManager.capture('add', {parentId: parent.id, template: template});
+    parent.collapsed = false;
+    var names = {Household: 'New household', Note: 'Note', Task: 'New task', Meeting: 'Meeting', Gaps: 'Gaps', 'Sub-Tree': 'New tree'};
+    var n = nodeOps.newNode(names[template] || template, template, parent);
+    if(template === 'Task') { n.status = 'open'; n.due = utils.advanceDate(utils.today(), Math.max(0, parseInt(dom.defaultOffsetInput.value || '7', 10))); }
+    parent.children.push(n);
+    state.selectedId = n.id;
+    window.Storage.markDirty();
+    window.Render.renderMindMap();
+    window.Render.buildList();
+    openEditor(n.id, Object.assign({isNew: true}, opts || {}));
+    return n;
   }
 
   function init() {
@@ -476,6 +413,8 @@ window.Editor = (function() {
 
   return {
     openEditor: openEditor,
+    closeEditor: closeEditor,
+    createAndEdit: createAndEdit,
     buildPalette: buildPalette,
     addKVRow: addKVRow,
     rebuildTemplateSelect: rebuildTemplateSelect,

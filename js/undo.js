@@ -1,8 +1,6 @@
 // Undo/Redo System
 window.UndoManager = (function() {
   var state = window.AppState;
-  var storage = window.Storage;
-  var render = window.Render;
 
   var MAX_HISTORY = 50;
   var undoStack = [];
@@ -23,6 +21,7 @@ window.UndoManager = (function() {
 
     var snapshot = {
       map: deepClone(state.map),
+      db: deepClone(state.db),
       selectedId: state.selectedId,
       timestamp: Date.now(),
       operation: operationType, // 'edit', 'add', 'delete', 'move', 'fold', 'highlight'
@@ -50,6 +49,7 @@ window.UndoManager = (function() {
     // Save current state to redo stack
     redoStack.push({
       map: deepClone(state.map),
+      db: deepClone(state.db),
       selectedId: state.selectedId,
       timestamp: Date.now()
     });
@@ -57,12 +57,14 @@ window.UndoManager = (function() {
     // Restore previous state
     var snapshot = undoStack.pop();
     state.map = snapshot.map;
+    state.db = snapshot.db;
+    window.CRM.invalidate();
     state.selectedId = snapshot.selectedId;
 
     // Re-render
-    storage.markDirty();
-    render.renderMindMap();
-    render.buildList();
+    window.Storage.markDirty();
+    window.Render.renderMindMap();
+    window.Render.buildList();
 
     updateUndoIndicator();
 
@@ -77,6 +79,7 @@ window.UndoManager = (function() {
     // Save current state to undo stack
     undoStack.push({
       map: deepClone(state.map),
+      db: deepClone(state.db),
       selectedId: state.selectedId,
       timestamp: Date.now()
     });
@@ -84,17 +87,24 @@ window.UndoManager = (function() {
     // Restore next state
     var snapshot = redoStack.pop();
     state.map = snapshot.map;
+    state.db = snapshot.db;
+    window.CRM.invalidate();
     state.selectedId = snapshot.selectedId;
 
     // Re-render
-    storage.markDirty();
-    render.renderMindMap();
-    render.buildList();
+    window.Storage.markDirty();
+    window.Render.renderMindMap();
+    window.Render.buildList();
 
     updateUndoIndicator();
 
     isUndoing = false;
   }
+
+  // Forget the last captured step, for an edit that was cancelled or refused.
+  function discard() { undoStack.pop(); updateUndoIndicator(); }
+
+  function clear() { undoStack = []; redoStack = []; updateUndoIndicator(); }
 
   function updateUndoIndicator() {
     var indicator = document.getElementById('undoIndicator');
@@ -117,6 +127,8 @@ window.UndoManager = (function() {
   // Public API
   return {
     capture: capture,
+    discard: discard,
+    clear: clear,
     undo: undo,
     redo: redo,
     canUndo: canUndo,
