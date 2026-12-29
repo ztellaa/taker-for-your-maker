@@ -174,7 +174,6 @@ window.CRM = (function() {
       var d = val(h, 'Next Contact'), o = ensure(h).override;
       if(/^\d{4}-\d\d-\d\d$/.test(d) && d > today() && !o.pausedUntil) o.pausedUntil = d;
     });
-    if(state.db.config.warmupPerDay === 3) delete state.db.config.warmupPerDay; // the default went from 3 to 5
     seedProjects();
     state.db.v151 = true;
     state.db.tasksCleared = gone;
@@ -540,13 +539,21 @@ window.CRM = (function() {
     list.forEach(function(c) { byKey[clientKey(c)] = c; });
     if(!day.warm) {
       var recent = t; for(var i = 0; i < 5; i++) { do { recent = U.advanceDate(recent, -1); } while(!isWorkday(recent)); }
-      day.warm = list.map(function(c) { return {c: c, i: clientInfo(c)}; }).filter(function(x) { return x.i.isDue; }).sort(function(a, b) {
+      // Picked once a day. After a new CSV, clients already called today still count.
+      var all = list.map(function(c) { return {c: c, i: clientInfo(c)}; }), done = all.filter(function(x) { return x.i.doneToday; }).length;
+      var soon = U.advanceDate(t, 14), open = all.filter(function(x) { return x.i.due !== null && !x.i.doneToday; });
+      var due = open.filter(function(x) { return x.i.isDue; }).sort(function(a, b) {
+        if(!a.i.tries !== !b.i.tries) return a.i.tries ? -1 : 1;
         var ma = a.i.missed >= recent && a.i.missed > a.i.last ? 1 : 0, mb = b.i.missed >= recent && b.i.missed > b.i.last ? 1 : 0;
         return ma - mb || (a.i.last < b.i.last ? -1 : a.i.last > b.i.last ? 1 : 0);
-      }).slice(0, cf.warmupPerDay).map(function(x) { return x.i.key; });
+      });
+      var next = open.filter(function(x) { return !x.i.isDue && x.i.due <= soon; }).sort(function(a, b) { return a.i.due < b.i.due ? -1 : a.i.due > b.i.due ? 1 : 0; });
+      var picked = due.slice(0, Math.max(0, cf.clientsMax - done));
+      picked = picked.concat(next.slice(0, Math.max(0, cf.clientsMin - done - picked.length)));
+      day.warm = picked.map(function(x) { return x.i.key; });
     }
     var cur = blockNow();
-    return day.warm.map(function(k) { return byKey[k]; }).filter(Boolean).map(function(c) {
+    return day.warm.slice(0, cf.clientsMax).map(function(k) { return byKey[k]; }).filter(Boolean).map(function(c) {
       var inf = clientInfo(c);
       if(inf.doneToday || inf.tries >= cf.clientMaxAttemptsPerDay) return null;
       var l = log(inf.key).filter(function(a) { return a.at.slice(0,10) === t; }), b = l.length ? Math.max(cur, l[l.length-1].block + 1) : cur;

@@ -12,7 +12,8 @@ window.CrmConfig = (function() {
     redSinceSuccess: 10,
     darkEver: 30,
     recheckDays: 7,
-    warmupPerDay: 5,
+    clientsMin: 2,  // client calls a day. Topped up to this many with clients due within 2 weeks
+    clientsMax: 4,
     clientMaxAttemptsPerDay: 2,
     csvMaxAgeDays: 7,
     muted: false,

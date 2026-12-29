@@ -61,6 +61,7 @@ Local date-times are `YYYY-MM-DDTHH:MM` in Calgary time. Use `Utils.today()`, `U
 - **Projects** (`branch:projects`) hold Task cards, never people. `CRM.seedProjects()` adds the first two once.
 - **Next Contact** is written by `CRM.refresh()` and is read-only in the edit window. A date to wait for is `override.pausedUntil`.
 - **Tasks view** shows the next 5, 10, 20 or all contacts per group (`perGroup`, 0 = all): today's list first, then whoever is due soonest.
+- **Clients**: 2 to 4 a day (`clientsMin`, `clientsMax`). Those due, topped up to 2 with clients due within 2 weeks. More than today's show only under the Clients filter.
 - **Success** resets "since last successful" and returns a prospect after 7 days, unless a meeting is booked. A held meeting's Note resets the counters but isn't an attempt.
 - **Dark**: prospects only, above 30 misses since the last success or reset. They leave the list until reviewed.
 - The importer leaves old tasks out and lists them in its report. Migrated history never counts in the counters, goals or scorecard.

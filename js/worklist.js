@@ -45,10 +45,12 @@ window.Worklist = (function() {
     return '<div class="row"><div class="grow"><div class="title">' + esc(CRM.displayName(h)) + ' <span class="chip">' + esc(CRM.stageName(CRM.stageKey(h))) + '</span></div>' + reach(h) + '<div class="crumbs">' + esc(text) + '</div></div><div class="right">' + (extra || '') + btn('open', h.id, 'Open') + '</div></div>';
   }
   // The next contacts of one kind: today's list in order, then whoever is due soonest.
+  // Clients beyond today's few show only under the Clients filter.
   function groupRows(key, plan) {
     var rows = plan.rows.filter(function(r) { return key === 'clients' ? r.type === 'client' : r.type === 'household' && CRM.place(r.h).character === key; }), today = rows.length;
     var on = rows.map(function(r) { return key === 'clients' ? r.info.key : r.h; });
     if(key === 'clients') {
+      if(state.listFilter !== 'clients') return {rows: rows, today: today};
       var day = CRM.dayRecord().warm || [];
       rows = rows.concat(CRM.clients().map(function(c) { return {type: 'client', client: c, info: CRM.clientInfo(c), soon: true}; })
         .filter(function(r) { return r.info.due !== null && on.indexOf(r.info.key) === -1 && !r.info.doneToday && day.indexOf(r.info.key) === -1; })
@@ -97,7 +99,7 @@ window.Worklist = (function() {
         GROUPS.forEach(function(g) {
           if(f !== 'all' && f !== g[0]) return;
           var x = groupRows(g[0], plan), list = show ? x.rows.slice(0, show) : x.rows;
-          var none = g[0] === 'clients' && !CRM.clients().length ? 'No client list yet. Use Clients CSV in the toolbar.' : 'Nobody to contact here.';
+          var none = g[0] === 'clients' && !CRM.clients().length ? 'No client list yet. Use Clients CSV in the toolbar.' : g[0] === 'clients' ? ((CRM.dayRecord().warm || []).length ? 'Today\'s clients are done.' : 'No clients to call today.') : 'Nobody to contact here.';
           html += section(g[1], (x.today ? x.today + ' on today\'s list' : 'Nothing due today') + (x.rows.length > list.length ? ' · showing the next ' + list.length + ' of ' + x.rows.length : ''),
             list.map(function(r) { return r.type === 'client' ? clientRow(r, r === next) : householdRow(r, r === next); }).join('') || empty(none));
         });
@@ -141,7 +143,7 @@ window.Worklist = (function() {
       parts.push('<b>' + un.length + (un.length === 1 ? ' tree has' : ' trees have') + ' no role yet:</b> ' + un.slice(0, 5).map(function(x) { return esc(x.root ? 'cards directly under the root' : x.node.title) + ' (' + x.count + ')'; }).join(', ') + (un.length > 5 ? ' and ' + (un.length - 5) + ' more' : '') + '. ' + (hn ? 'Their ' + hn + ' households get no calls. ' : '') + '<button class="link" type="button" data-n="roles">Set roles</button>');
     }
     if(state.db.tasksCleared) parts.push('Version 15.1 started with a clean task list: ' + state.db.tasksCleared + ' old task card' + (state.db.tasksCleared > 1 ? 's were' : ' was') + ' cleared. A copy from before is ' + (window.FilePersistence.isConnected() ? 'in backups/permanent' : 'kept in this browser until you connect your folder') + '. <button class="link" type="button" data-n="cleared">OK</button>');
-    if(!info.pristine && window.FilePersistence.isSupported() && !window.FilePersistence.isConnected()) parts.push('No CRM folder is connected, so there are no backups on disk. <button class="link" type="button" data-n="folder">Connect</button>');
+    if(!info.pristine && window.FilePersistence.isSupported() && !window.FilePersistence.isConnected()) parts.push(window.FilePersistence.needsPermission() ? 'The browser asks for permission to use your CRM folder again. Nothing is saved to it until then. <button class="link" type="button" data-n="folder">Allow</button>' : 'No CRM folder is connected, so there are no backups on disk. <button class="link" type="button" data-n="folder">Connect</button>');
     var cl = state.db.clients;
     if(cl && U.daysBetween(cl.importedAt, U.today()) > CRM.cfg().csvMaxAgeDays) parts.push('The Salesforce client list is ' + U.daysBetween(cl.importedAt, U.today()) + ' days old. <button class="link" type="button" data-n="csv">Import a new one</button>');
     var h = parts.map(function(p) { return '<div>' + p + '</div>'; }).join('');
@@ -233,5 +235,5 @@ window.Worklist = (function() {
     // Move through the day: blocks change, meetings end, midnight passes
     setInterval(function() { if(!window.Popup.isOpen() && dom.editorBackdrop.style.display !== 'flex') build(); }, 60000);
   }
-  return {build: build, init: init, held: held, openRoles: openRoles, updateCount: updateCount};
+  return {build: build, renderNotice: renderNotice, init: init, held: held, openRoles: openRoles, updateCount: updateCount};
 })();

@@ -62,6 +62,7 @@ window.FilePersistence = (function() {
   }
 
   function setStatus(status) {
+    if(window.Worklist && window.AppState.map) window.Worklist.renderNotice(); // its folder line depends on this
     var btn = window.DOM && window.DOM.crmFolderBtn;
     if(!btn) return;
     if(status === 'unsupported') {
@@ -390,6 +391,7 @@ window.FilePersistence = (function() {
 
   return {
     isSupported: function() { return SUPPORTED; },
+    needsPermission: function() { return !!dirHandle && !ready; },
     isConnected: function() { return !!dirHandle && ready; },
     use: use,
     browserGet: idbGet,

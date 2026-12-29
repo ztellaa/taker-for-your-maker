@@ -238,7 +238,7 @@ window.Modals = (function() {
   function openSettings() {
     var c = window.CRM.cfg(), D = window.CrmConfig.Defaults;
     function num(k, label) { return '<div class="field"><label>' + label + '</label><input type="number" min="0" data-set="' + k + '" value="' + c[k] + '"></div>'; }
-    window.Popup.open('Settings', '<div class="grid2">' + num('dailyMin', 'Attempts a day, the goal') + num('dailyCap', 'Attempts a day, at most') + num('newPerDay', 'New households a day (more start when the day is short of the goal)') + num('warmupPerDay', 'Client warm-up calls a day') +
+    window.Popup.open('Settings', '<div class="grid2">' + num('dailyMin', 'Attempts a day, the goal') + num('dailyCap', 'Attempts a day, at most') + num('newPerDay', 'New households a day (more start when the day is short of the goal)') + num('clientsMin', 'Clients a day, at least') + num('clientsMax', 'Clients a day, at most') +
       num('recheckDays', 'Days before calling again after reaching someone') + num('darkEver', 'Dark after more than this many attempts') + num('redSinceSuccess', 'Counter turns red above') + '</div>' +
       '<h3>Call blocks</h3><div class="grid2">' + c.blocks.map(function(b, i) { return '<div class="field"><label>' + b.name + '</label><span class="block-times"><input type="time" data-bs="' + i + '" value="' + b.start + '"> to <input type="time" data-be="' + i + '" value="' + b.end + '"></span></div>'; }).join('') + '</div>' +
       '<div class="field"><label>Days off, one date a line (YYYY-MM-DD)</label><textarea rows="6" id="set_hol">' + c.holidays.join('\n') + '</textarea></div>' +
@@ -255,6 +255,7 @@ window.Modals = (function() {
         out.holidays = document.getElementById('set_hol').value.split(/[\s,]+/).filter(Boolean);
         if(out.holidays.some(function(d) { return !/^\d{4}-\d\d-\d\d$/.test(d) || isNaN(Date.parse(d)); })) bad = 'Days off must look like 2027-12-25.';
         if(out.dailyMin > out.dailyCap) bad = 'The daily goal can\'t be above the daily limit.';
+        if(out.clientsMin > out.clientsMax) bad = 'The fewest clients a day can\'t be above the most.';
         out.ownDomains = document.getElementById('set_dom').value.toLowerCase().split(/[\s,]+/).filter(Boolean);
         if(bad) { alert(bad); return; }
         out.muted = document.getElementById('set_mute').checked;
