@@ -4,11 +4,14 @@ window.Clients = (function() {
   var CRM = window.CRM, U = window.Utils, esc = U.esc, state = window.AppState, dom = window.DOM;
   var HEAD = ['Segment','Profile Name','Market Value CAD Currency','Market Value CAD','Review Last Touch','Phone Last Touch','Phone','Preferred Email'];
 
-  // DD/MM/YYYY only. '' when blank, null when it can't be a date written that way.
+  // YYYY-MM-DD, as Salesforce writes it. The older DD/MM/YYYY still works.
+  // '' when blank, null when it is neither.
   function date(s) {
     s = s.trim(); if(!s) return '';
-    var m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(s); if(!m) return null;
-    var iso = m[3] + '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0'), d = new Date(iso + 'T00:00:00Z');
+    var m = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ].*)?$/.exec(s), old = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(s);
+    if(!m && old) m = [s, old[3], old[2], old[1]];
+    if(!m) return null;
+    var iso = m[1] + '-' + m[2].padStart(2, '0') + '-' + m[3].padStart(2, '0'), d = new Date(iso + 'T00:00:00Z');
     return !isNaN(d) && d.toISOString().slice(0,10) === iso ? iso : null;
   }
   function parse(text) {
@@ -25,7 +28,7 @@ window.Clients = (function() {
       var line = 'Row ' + (n + 2) + ', ' + (v[1] || 'no name') + ': ', seg = Object.keys(window.CrmConfig.Segments).find(function(k) { return k.toLowerCase() === v[0].toLowerCase(); });
       var rv = date(v[4]), ph = date(v[5]), money = v[3].replace(/[$,\s]/g, '');
       if(!v[1] && !v[7]) { out.review.push(line + 'no name or email. Left out.'); return; }
-      if(rv === null || ph === null) { out.review.push(line + 'a date isn\'t DD/MM/YYYY (' + (rv === null ? v[4] : v[5]) + '). Left out.'); return; }
+      if(rv === null || ph === null) { out.review.push(line + 'a date isn\'t YYYY-MM-DD (' + (rv === null ? v[4] : v[5]) + '). Left out.'); return; }
       if((ph && ph > U.today()) || (rv && rv > U.today())) out.review.push(line + 'has a last-touch date in the future. Kept, please check it.');
       var c = {segment: seg || v[0], name: v[1] || v[7], marketValue: money && !isNaN(money) ? parseFloat(money) : null, reviewTouch: rv, phoneTouch: ph, phone: v[6], email: v[7]};
       var k = CRM.clientKey(c);

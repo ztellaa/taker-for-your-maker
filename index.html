@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<title>RBC Wealth Map – v15.1</title>
+<title>RBC Wealth Map – v15.2</title>
 <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -16,7 +16,6 @@
   </div>
   <div class="toolbar">
     <div class="left">
-      <button class="btn primary" id="addRoot" type="button">New Map</button>
       <select id="templateSelect" title="Template">
         <option value="Task" selected>Task</option>
         <option value="Note">Note</option>
@@ -26,18 +25,13 @@
         <option value="Sub-Tree">Sub-Tree</option>
       </select>
       <button class="btn" id="addChild" type="button">Add Card</button>
-      <label style="display:flex;gap:6px;align-items:center" title="Days until a new task is due">Task due in (days)
-        <input id="defaultOffset" type="number" min="0" value="7" style="width:60px" />
-      </label>
       <button class="btn" id="editNode" type="button">Edit</button>
       <button class="btn" id="bgColorBtn" type="button" title="Set background color">BG Color</button>
       <button class="btn" id="toggleHighlight" type="button">Flag</button>
       <button class="btn" id="foldBtn" type="button">Fold</button>
-      <button class="btn danger" id="deleteNode" type="button">Delete</button>
       <button class="btn accent" id="attemptBtn" type="button" title="Log an attempt to the selected household">Attempt</button>
       <button class="btn accent" id="cairnBtn" type="button" title="Prompts for Cairn about the selected household">Cairn</button>
-      <button class="btn" id="rolesBtn" type="button" title="Say what each tree is for">Tree roles</button>
-      <button class="btn" id="mailingBtn" type="button">Mailing</button>
+      <button class="btn" id="rolesBtn" type="button" title="Say what each tree is for, and set its colours and size">Tree roles</button>
       <button class="btn" id="importBtn" type="button" title="Add leads from a CSV">Import leads</button>
       <button class="btn" id="clientsBtn" type="button" title="Import the weekly Salesforce client list">Clients CSV</button>
       <button class="btn" id="outlookBtn" type="button" title="Add meetings from an Outlook calendar export">Outlook</button>
@@ -68,6 +62,7 @@
       <button class="btn" id="backupsBtn" type="button">Backups</button>
       <button class="btn" id="crmFolderBtn" type="button">CRM Folder</button>
       <button class="btn" id="settingsBtn" type="button">Settings</button>
+      <button class="btn danger" id="deleteNode" type="button" title="Delete the selected card">Delete</button>
       <input type="file" id="fileInput" accept=".json,application/json" style="display:none" />
     </div>
   </div>
@@ -371,6 +366,7 @@ John Smith,john@example.com,555-123-4567,https://www.linkedin.com/in/example,Met
 <!-- Attempt window. Not a modal: the map and list stay usable behind it -->
 <div class="attempt-window" id="attemptWindow" role="dialog" aria-label="Attempt" hidden></div>
 <!-- Complications window. Not a modal either -->
+<div class="attempt-window gaps-window" id="gapsWindow" role="dialog" aria-label="Gaps" hidden></div>
 <div class="attempt-window tool-window" id="toolWindow" role="dialog" aria-label="Complications" hidden></div>
 <input type="file" id="outlookFile" accept=".json,application/json" style="display:none" />
 <input type="file" id="clientsFile" accept=".csv" style="display:none" />

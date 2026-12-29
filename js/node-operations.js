@@ -18,30 +18,34 @@ window.NodeOps = (function() {
   }
 
   // Height of a card on the map, or a typical one when it isn't drawn yet
-  var CARD_W = 260, GAP_X = 300, GAP_Y = 20, PER_COLUMN = 8;
+  var CARD_W = 260, GAP_X = 40, GAP_Y = 20, PER_COLUMN = 8, TREE_SCALE = 1.5;
+  // Trees are drawn 50% larger than other cards unless their size was changed
+  function scaleOf(n) { return n.template === 'Sub-Tree' ? n.scale || TREE_SCALE : 1; }
+  function cardWidth(n) { return CARD_W * scaleOf(n); }
   function cardHeight(n) {
-    var el = document.querySelector('.node[data-id="' + n.id + '"]');
-    return (el && el.offsetHeight) || (n.template === 'Household' ? 200 : 110);
+    var el = n.id && document.querySelector('.node[data-id="' + n.id + '"]');
+    return ((el && el.offsetHeight) || (n.template === 'Household' ? 200 : 110)) * scaleOf(n);
   }
   // Boxes of every card on show, except `card` and what sits under it
   function boxes(card) {
     var skip = new Set(), out = [], visible = getVisibleIds();
-    if(card) bfs(card, function(n) { skip.add(n.id); });
-    bfs(state.map, function(n) { if(n.pos && visible.has(n.id) && !skip.has(n.id)) out.push({x: n.pos.x, y: n.pos.y, h: cardHeight(n)}); });
+    if(card && card.id) bfs(card, function(n) { skip.add(n.id); });
+    bfs(state.map, function(n) { if(n.pos && visible.has(n.id) && !skip.has(n.id)) out.push({x: n.pos.x, y: n.pos.y, w: cardWidth(n), h: cardHeight(n)}); });
     return out;
   }
-  function isFree(list, x, y, h) {
-    return !list.some(function(b) { return x < b.x + CARD_W + 10 && b.x < x + CARD_W + 10 && y < b.y + b.h + 10 && b.y < y + h + 10; });
+  function isFree(list, x, y, w, h) {
+    return !list.some(function(b) { return x < b.x + b.w + 10 && b.x < x + w + 10 && y < b.y + b.h + 10 && b.y < y + h + 10; });
   }
 
   // Where a card added to `parent` lands: the next place Arrange would give it.
   // That is below the last card of its column, or in a new column once there
   // are 8, and never on top of a card that is already there. Only the new card
-  // moves. `card` is the one being placed, when it exists already.
+  // moves. `card` is the one being placed, or just {template} for a new one.
   function nextChildPos(parent, card) {
     if(!parent || !parent.pos) return {x:0, y:0};
     var sibs = (parent.children || []).filter(function(c) { return c.pos && c !== card; });
-    var h = card ? cardHeight(card) : 200, x = parent.pos.x + GAP_X, top = parent.pos.y, y = top, count = 0;
+    card = card || {template: 'Household'};
+    var h = cardHeight(card), w = cardWidth(card), step = w + GAP_X + 20, x = parent.pos.x + cardWidth(parent) + GAP_X, top = parent.pos.y, y = top, count = 0;
     if(sibs.length) {
       var last = sibs[sibs.length - 1], col = column(last);
       if(!last.anchored) sibs.forEach(function(s) { var c = column(s); if(c.length > col.length) col = c; });
@@ -50,28 +54,59 @@ window.NodeOps = (function() {
       y = Math.max.apply(null, col.map(function(c) { return c.pos.y + cardHeight(c) + GAP_Y; }));
     }
     function column(s) { return sibs.filter(function(c) { return Math.abs(c.pos.x - s.pos.x) < 60; }); }
-    if(!state.map || parent.collapsed || !getVisibleIds().has(parent.id)) return count >= PER_COLUMN ? {x: x + GAP_X + 20, y: top} : {x: x, y: y};
+    if(!state.map || parent.collapsed || !getVisibleIds().has(parent.id)) return count >= PER_COLUMN ? {x: x + step, y: top} : {x: x, y: y};
     var list = boxes(card);
-    if(count < PER_COLUMN && isFree(list, x, y, h)) return {x: x, y: y};
+    if(count < PER_COLUMN && isFree(list, x, y, w, h)) return {x: x, y: y};
     for(var k = 1; k <= 8; k++) {
       for(var j = 0; j < PER_COLUMN; j++) {
-        var px = x + k * (GAP_X + 20), py = top + j * (h + GAP_Y);
-        if(isFree(list, px, py, h)) return {x: px, y: py};
+        var px = x + k * step, py = top + j * (h + GAP_Y);
+        if(isFree(list, px, py, w, h)) return {x: px, y: py};
       }
     }
-    while(!isFree(list, x, y, h)) y += 40;
+    while(!isFree(list, x, y, w, h)) y += 40;
     return {x: x, y: y};
   }
 
   // A card dropped on top of another slides to the nearest free place
   function settle(n) {
-    var list = boxes(n), h = cardHeight(n), best = null;
-    if(isFree(list, n.pos.x, n.pos.y, h)) return;
+    var list = boxes(n), w = cardWidth(n), h = cardHeight(n), best = null;
+    if(isFree(list, n.pos.x, n.pos.y, w, h)) return;
     for(var dx = -640; dx <= 640; dx += 40) for(var dy = -800; dy <= 800; dy += 20) {
       var d = dx * dx + dy * dy;
-      if((!best || d < best.d) && isFree(list, n.pos.x + dx, n.pos.y + dy, h)) best = {d: d, dx: dx, dy: dy};
+      if((!best || d < best.d) && isFree(list, n.pos.x + dx, n.pos.y + dy, w, h)) best = {d: d, dx: dx, dy: dy};
     }
     if(best) bfs(n, function(x) { if(x.pos && (x === n || x.anchored || n.collapsed)) { x.pos.x += best.dx; x.pos.y += best.dy; } });
+  }
+
+  // Change the size of a tree. What sits to its right moves over to make room.
+  function setScale(n, s) {
+    s = Math.min(3, Math.max(0.5, s || TREE_SCALE));
+    var grow = (s - scaleOf(n)) * CARD_W; if(!grow) return;
+    n.scale = s;
+    n.children.forEach(function(c) { if(c.pos && c.pos.x > n.pos.x) bfs(c, function(x) { if(x.pos) x.pos.x += grow; }); });
+    if(grow > 0 && getVisibleIds().has(n.id)) settle(n);
+  }
+
+  // Version 15.2 made trees larger, so an older map needs room for them. Trees
+  // spread out and the cards around each one stay as they were. If that would
+  // put cards on top of each other, the whole map is spread out evenly instead,
+  // which can't.
+  function makeRoom() {
+    var root = state.map, ox = root.pos.x, oy = root.pos.y, k = TREE_SCALE, visible = getVisibleIds(), all = [];
+    bfs(root, function(n) { all.push({n: n, x: n.pos.x, y: n.pos.y, w: cardWidth(n), h: cardHeight(n), s: scaleOf(n), on: visible.has(n.id)}); });
+    function overlaps(small) {
+      var c = 0, b = all.filter(function(a) { return a.on; }).map(function(a) { return {x: small ? a.x : a.n.pos.x, y: small ? a.y : a.n.pos.y, w: small ? a.w / a.s : a.w, h: small ? a.h / a.s : a.h}; });
+      for(var i = 0; i < b.length; i++) for(var j = i + 1; j < b.length; j++) if(b[i].x < b[j].x + b[j].w && b[j].x < b[i].x + b[i].w && b[i].y < b[j].y + b[j].h && b[j].y < b[i].y + b[i].h) c++;
+      return c;
+    }
+    (function walk(t, dx, dy) {
+      t.children.forEach(function(c) {
+        if(c.template === 'Sub-Tree') { var x = c.pos.x, y = c.pos.y; c.pos.x = ox + (x - ox) * k; c.pos.y = oy + (y - oy) * k; walk(c, c.pos.x - x, c.pos.y - y); return; }
+        var side = c.pos.x > t.pos.x - dx ? CARD_W * (k - 1) : 0;
+        bfs(c, function(n) { n.pos.x += dx + side; n.pos.y += dy; });
+      });
+    })(root, 0, 0);
+    if(overlaps() > overlaps(true)) all.forEach(function(a) { a.n.pos.x = ox + (a.x - ox) * k; a.n.pos.y = oy + (a.y - oy) * k; });
   }
 
   function newNode(title, tmpl, parent) {
@@ -83,7 +118,7 @@ window.NodeOps = (function() {
     var tFields = (config.Templates[effective] && config.Templates[effective].fields) ?
       (function(o){var c={}; for(var k in o){ if(Object.prototype.hasOwnProperty.call(o,k)) c[k]=o[k]; } return c;})(config.Templates[effective].fields) : {};
     if(!tFields['Tags']) tFields['Tags']='';
-    var color = (parent && parent.template==='Sub-Tree') ? (parent.color||defaultColorForTemplate(effective)) : defaultColorForTemplate(effective);
+    var color = defaultColorForTemplate(effective); // it shows the colours of its tree until one is picked
 
     // Set default status based on template
     var defaultStatus = '';
@@ -109,7 +144,7 @@ window.NodeOps = (function() {
       colorIsCustom: false,
       anchored: !!parent, // moves with its parent, like a card placed by Arrange
       children: [],
-      pos: parent ? nextChildPos(parent) : {x:0,y:0}
+      pos: parent ? nextChildPos(parent, {template: effective}) : {x:0,y:0}
     };
 
     if(effective === 'Household') { node.people = []; node.crm = {createdAt: utils.today(), override: {}}; }
@@ -205,10 +240,12 @@ window.NodeOps = (function() {
       });
     }
 
-    var gapX = 300, gapY = 20;
+    var gapY = GAP_Y, widths = {};
     var maxPerColumn = 8;
     var start = depthOf(rootId);
     var origin = {x:root.pos.x, y:root.pos.y};
+    (function widest(n, d) { widths[d] = Math.max(widths[d] || 0, cardWidth(n)); if(!n.collapsed) n.children.forEach(function(c) { widest(c, d + 1); }); })(root, start);
+    function columnX(depth) { var x = origin.x; for(var d = start; d < depth; d++) x += widths[d] + GAP_X; return x; }
     var columnCounts = {};
     var columnOffsets = {};
     var placed = [];
@@ -237,7 +274,7 @@ window.NodeOps = (function() {
     function setPos(n, depth, y) {
       var colOffset = getColumnOffset(depth);
       // Columns on same row (horizontal arrangement)
-      n.pos.x = origin.x + (depth - start) * gapX + colOffset * (gapX + 20);
+      n.pos.x = columnX(depth) + colOffset * (widths[depth] + GAP_X + 20);
       n.pos.y = y;
       columnY[depth] = y + cardHeight(n) + gapY;
       placed.push(n);
@@ -354,8 +391,7 @@ window.NodeOps = (function() {
 
     // Set due date for Task nodes
     if(tmpl==='Task' && !child.due) {
-      var days = Math.max(0, parseInt(window.DOM.defaultOffsetInput.value||'7',10));
-      child.due = utils.advanceDate(utils.today(), days);
+      child.due = utils.advanceDate(utils.today(), window.CRM.cfg().taskDueDays);
     }
 
     parent.children.push(child);
@@ -435,6 +471,9 @@ window.NodeOps = (function() {
     newNode: newNode,
     nextChildPos: nextChildPos,
     settle: settle,
+    scaleOf: scaleOf,
+    setScale: setScale,
+    makeRoom: makeRoom,
     bfs: bfs,
     findNode: findNode,
     getVisibleIds: getVisibleIds,

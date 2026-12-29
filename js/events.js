@@ -47,7 +47,7 @@ window.Events = (function() {
     if(template === 'Household' && window.CRM.placeUnder(parent).character === 'project') { shake(parentId); window.TouchTracker.showToast('Projects hold things to do, not people. Add a Task here instead.'); return; }
     if(['Note','Meeting','Gaps'].indexOf(template) !== -1) {
       if(!owner) { shake(parentId); window.TouchTracker.showToast('Select a household first. A ' + template.toLowerCase() + ' belongs to a household.'); return; }
-      if(template === 'Gaps' && nodeOps.getContactDescendants(owner, 'Gaps')[0]) { window.CardForms.openGaps(owner); return; }
+      if(template === 'Gaps') { window.CardForms.openGaps(owner); return; }
       parent = owner;
     }
     window.Editor.createAndEdit(parent, template);
@@ -76,9 +76,36 @@ window.Events = (function() {
     utils.$('#zoomReset').textContent = Math.round(state.zoom*100)+'%';
   }
 
+  // Throwing the map: it glides on after the mouse lets go and slows down by
+  // itself. Speeds are in pixels per millisecond, and capped.
+  var glide = null, GLIDE = {max: 2.4, least: 0.12, slow: 330};
+  function stopGlide() {
+    if(!glide) return null;
+    cancelAnimationFrame(glide.frame);
+    var was = {vx: glide.vx, vy: glide.vy}; glide = null;
+    return was;
+  }
+  function startGlide(vx, vy) {
+    var speed = Math.hypot(vx, vy);
+    if(speed < GLIDE.least || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if(speed > GLIDE.max) { vx *= GLIDE.max / speed; vy *= GLIDE.max / speed; }
+    glide = {vx: vx, vy: vy, at: performance.now(), frame: 0};
+    (function step() {
+      glide.frame = requestAnimationFrame(function(now) {
+        var dt = Math.min(50, Math.max(0, now - glide.at)), keep = Math.exp(-dt / GLIDE.slow);
+        glide.at = now;
+        state.tx += glide.vx * GLIDE.slow * (1 - keep); state.ty += glide.vy * GLIDE.slow * (1 - keep);
+        glide.vx *= keep; glide.vy *= keep;
+        stageTransform();
+        if(Math.hypot(glide.vx, glide.vy) < 0.02) glide = null; else step();
+      });
+    })();
+  }
+
   // Center the viewport on a given node (used to center on root at launch)
   function centerOnNode(node) {
     if(!node || !node.pos) return;
+    stopGlide();
     var containerRect = dom.stageWrap.getBoundingClientRect();
     state.tx = containerRect.width/2 - node.pos.x*state.zoom;
     state.ty = containerRect.height/2 - node.pos.y*state.zoom;
@@ -120,6 +147,7 @@ window.Events = (function() {
    * at the same screen position after the zoom change.
    */
   function applyZoom(mult, clientX, clientY) {
+    stopGlide();
     // Get container rect - this is our stable reference point
     var containerRect = dom.stageWrap.getBoundingClientRect();
 
@@ -204,6 +232,7 @@ window.Events = (function() {
   function initWheelZoom() {
     dom.stageWrap.addEventListener('wheel', function(e) {
       e.preventDefault();
+      stopGlide();
 
       // Use container rect for consistent coordinate system
       var containerRect = dom.stageWrap.getBoundingClientRect();
@@ -260,8 +289,11 @@ window.Events = (function() {
       window.Render.highlightSelection();
     }
 
+    // The last few mouse positions give the speed at the moment of letting go
+    var trail = [], caught = null;
     dom.stageWrap.addEventListener('pointerdown', function(e) {
       if(e.button!==0) return;
+      caught = stopGlide(); if(caught) caught.at = e.timeStamp;
       if(e.target.closest('.node')) return;
 
       // Shift/ctrl + drag on empty canvas draws a marquee-select rectangle
@@ -278,6 +310,7 @@ window.Events = (function() {
 
       state.isPanning = true;
       state.panStart = {x:e.clientX, y:e.clientY, tx:state.tx, ty:state.ty};
+      trail = [{x: e.clientX, y: e.clientY, t: e.timeStamp}];
       dom.stageWrap.setPointerCapture(e.pointerId);
     });
 
@@ -292,6 +325,8 @@ window.Events = (function() {
       state.tx = state.panStart.tx + dx;
       state.ty = state.panStart.ty + dy;
       stageTransform();
+      trail.push({x: e.clientX, y: e.clientY, t: e.timeStamp});
+      while(trail.length > 2 && e.timeStamp - trail[0].t > 90) trail.shift();
     });
 
     function endMarquee() {
@@ -302,8 +337,18 @@ window.Events = (function() {
       }
     }
 
-    dom.stageWrap.addEventListener('pointerup', function() {
+    dom.stageWrap.addEventListener('pointerup', function(e) {
       endMarquee();
+      if(state.isPanning) {
+        var a = trail[0], z = trail[trail.length - 1], dt = z.t - a.t;
+        // Holding still before letting go means no throw
+        if(dt > 0 && e.timeStamp - z.t < 60 && Math.hypot(z.x - a.x, z.y - a.y) > 4) {
+          var vx = (z.x - a.x) / dt, vy = (z.y - a.y) / dt;
+          // A second throw the same way soon after builds on the first
+          if(caught && e.timeStamp - caught.at < 400 && vx * caught.vx + vy * caught.vy > 0) { vx += caught.vx * 0.5; vy += caught.vy * 0.5; }
+          startGlide(vx, vy);
+        }
+      }
       state.isPanning = false;
     });
 
@@ -474,6 +519,19 @@ window.Events = (function() {
     utils.$('#clearSelection').onclick = function() { state.multiSelectedIds.clear(); window.Render.highlightSelection(); };
   }
 
+  // Opened from Settings
+  function newMap() {
+    if(!confirm('Start a new, empty CRM?' + window.Storage.lossWarning(Infinity))) return;
+    window.Storage.protect('before-new').then(function(ok) {
+      if(!ok) return;
+      window.Storage.startEmpty();
+      state.multiSelectedIds.clear();
+      window.UndoManager.clear();
+      window.Storage.markDirty();
+      window.Storage.refreshAll();
+    });
+  }
+
   function initButtonHandlers() {
     // Zoom buttons
     dom.zoomInBtn.onclick = function() {
@@ -485,6 +543,7 @@ window.Events = (function() {
     };
 
     dom.zoomResetBtn.onclick = function() {
+      stopGlide();
       state.zoom = 1;
       state.tx = 40;
       state.ty = 45;
@@ -493,18 +552,6 @@ window.Events = (function() {
     };
 
     // Main action buttons
-    dom.addRootBtn.onclick = function() {
-      if(!confirm('Start a new, empty CRM?' + window.Storage.lossWarning(Infinity))) return;
-      window.Storage.protect('before-new').then(function(ok) {
-        if(!ok) return;
-        window.Storage.startEmpty();
-        state.multiSelectedIds.clear();
-        window.UndoManager.clear();
-        window.Storage.markDirty();
-        window.Storage.refreshAll();
-      });
-    };
-
     dom.addChildBtn.onclick = function() {
       if(state.selectedId) addCard(state.selectedId, dom.templateSelect.value);
     };
@@ -728,6 +775,7 @@ window.Events = (function() {
       if(e.key === 'Escape') {
         if(dom.editorBackdrop.style.display === 'flex') window.Editor.closeEditor();
         else if(window.Popup.isOpen()) window.Popup.close();
+        else if(!dom.gapsWindow.hidden) window.CardForms.closeGaps();
         else if(!dom.attemptWindow.hidden) window.Attempt.close();
         else if(!dom.toolWindow.hidden) window.Complications.close();
         else if(state.multiSelectedIds.size) { state.multiSelectedIds.clear(); window.Render.highlightSelection(); }
@@ -801,6 +849,8 @@ window.Events = (function() {
 
   // Public API
   return {
+    newMap: newMap,
+    stopGlide: stopGlide,
     switchToMind: switchToMind,
     switchToList: switchToList,
     selectedHousehold: selectedHousehold,

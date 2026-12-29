@@ -16,6 +16,7 @@ window.CrmConfig = (function() {
     clientsMax: 4,
     clientMaxAttemptsPerDay: 2,
     csvMaxAgeDays: 7,
+    taskDueDays: 7,  // a new task is due this many days from today
     muted: false,
     blocks: [
       {key: 'morning', name: 'Morning', start: '08:30', end: '10:00'},

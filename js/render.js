@@ -8,13 +8,19 @@ window.Render = (function() {
   var CRM = window.CRM;
 
   var SELECT = '#1a73ff';
-  // Colours nobody picked by hand: those cards take the colour of their branch
-  var PLAIN = ['#003168', '#0073cc'];
+  var SMALL = ['Task','Note','Meeting','Gaps'];
+  // The colour of the role a card has: its branch
+  function baseOf(n) { var b = CRM.placeUnder(n).branch; return (b && b.color) || '#475569'; }
+  // Frame, links and icon: picked on the card, else its tree's, else its type or branch
   function lookOf(n) {
-    if(n.color && PLAIN.indexOf(n.color) === -1 && n.color !== config.TemplateDefaultsColor[n.template]) return n.color;
-    if(['Task','Note','Meeting','Gaps'].indexOf(n.template) !== -1) return config.TemplateChipColors[n.template];
-    var b = CRM.placeUnder(n).branch;
-    return (b && b.color) || '#475569';
+    return CRM.pickedFrame(n) || CRM.treeColor(n).frame || (SMALL.indexOf(n.template) !== -1 ? config.TemplateChipColors[n.template] : baseOf(n));
+  }
+  // Background: picked on the card, else its tree's. Null means the default look.
+  function fillOf(n, depth) {
+    if(n.bgColor) return n.bgColor;
+    var t = CRM.treeColor(n).bg; if(t) return t;
+    if(n.template !== 'Sub-Tree' || n.isRoot || depth !== 1) return null;
+    return (!n.colorIsCustom && CRM.pickedFrame(n)) || baseOf(n); // versions before 15.2 filled a branch with its frame colour
   }
   function isDarkColour(hex) { var c = utils.hexToRgb(hex); return (c.r * 299 + c.g * 587 + c.b * 114) / 1000 < 140; }
 
@@ -59,8 +65,9 @@ window.Render = (function() {
       var isMulti = state.multiSelectedIds && state.multiSelectedIds.has(el.dataset.id);
       var isSingle = el.dataset.id === state.selectedId;
       if(isMulti || isSingle) {
-        el.style.outline = width + 'px solid ' + SELECT;
-        el.style.outlineOffset = (isMulti ? multiOffset : singleOffset) + 'px';
+        var size = parseFloat(el.style.scale) || 1; // trees are drawn larger
+        el.style.outline = width / size + 'px solid ' + SELECT;
+        el.style.outlineOffset = (isMulti ? multiOffset : singleOffset) / size + 'px';
       } else {
         el.style.outline = 'none';
         el.style.outlineOffset = '0';
@@ -85,9 +92,10 @@ window.Render = (function() {
     cardMap.forEach(function(el, id) { at[id] = el.offsetHeight; }); // read every height once, before drawing
     nodeOps.bfs(state.map, function(n, p, depth) {
       if(!p || !visible.has(n.id) || !visible.has(p.id)) return;
-      var y1 = p.pos.y + (at[p.id] || 80) / 2, y2 = n.pos.y + (at[n.id] || 80) / 2;
-      var right = n.pos.x + 130 >= p.pos.x + 130; // leave from the side the child is on
-      var x1 = p.pos.x + (right ? 260 : 0), x2 = n.pos.x + (right ? 0 : 260), bend = Math.max(40, Math.abs(x2 - x1) / 2) * (right ? 1 : -1);
+      var sp = nodeOps.scaleOf(p), sn = nodeOps.scaleOf(n), wp = 260 * sp, wn = 260 * sn;
+      var y1 = p.pos.y + (at[p.id] || 80) * sp / 2, y2 = n.pos.y + (at[n.id] || 80) * sn / 2;
+      var right = n.pos.x + wn / 2 >= p.pos.x + wp / 2; // leave from the side the child is on
+      var x1 = p.pos.x + (right ? wp : 0), x2 = n.pos.x + (right ? 0 : wn), bend = Math.max(40, Math.abs(x2 - x1) / 2) * (right ? 1 : -1);
       var path = document.createElementNS('http://www.w3.org/2000/svg','path');
       path.setAttribute('d', 'M ' + x1 + ' ' + y1 + ' C ' + (x1 + bend) + ' ' + y1 + ', ' + (x2 - bend) + ' ' + y2 + ', ' + x2 + ' ' + y2);
       path.setAttribute('stroke', lookOf(n.template === 'Household' || n.template === 'Sub-Tree' ? n : p));
@@ -108,6 +116,7 @@ window.Render = (function() {
     var p = CRM.place(n), c = CRM.counts(n), missing = CRM.missing(n), a = CRM.aum(n), stuck = CRM.stuck(n), f = n.fields;
     var active = ['prospect','coi','social'].indexOf(p.character) !== -1;
     var chips = [chip(CRM.stageName(CRM.stageKey(n)), p.branch ? 'role' : 'late')];
+    if(n.crm.highlightUntil === utils.today()) chips.push(chip('New stage today', 'moved'));
     if(CRM.isDark(n)) chips.push(chip('Dark', 'late', 'More than ' + CRM.cfg().darkEver + ' attempts with no contact. Review it in the Tasks view.'));
     if(active && missing.indexOf('phone') !== -1) chips.push(chip('No phone', 'late'));
     if(stuck) chips.push(chip('Stuck ' + stuck.days + ' days', 'late'));
@@ -176,16 +185,16 @@ window.Render = (function() {
       card.dataset.id = n.id;
       card.dataset.template = n.template;
       card.style.setProperty('--c', lookOf(n));
-      var onDark = n.isRoot || (n.template === 'Sub-Tree' && depth === 1);
+      card.style.setProperty('--b', baseOf(n));
+      if(nodeOps.scaleOf(n) !== 1) card.style.scale = nodeOps.scaleOf(n);
+      if(CRM.pickedFrame(n) || CRM.treeColor(n).frame) card.classList.add('framed');
 
-      // Colour order: dark, moved to a new stage today, Jon's own colour, default
-      if(household && CRM.isDark(n)) { card.classList.add('dark-card'); onDark = true; }
-      else if(household && n.crm.highlightUntil === tdy) { card.classList.add('moved-card'); onDark = false; }
-      else if(n.bgColor) {
-        card.style.backgroundColor = n.bgColor;
-        card.style.backgroundImage = 'none';
-        onDark = isDarkColour(n.bgColor);
-      }
+      // Background order: picked on the card, dark, its tree's, default. A move to
+      // a new stage today shows as a gold edge, so it never hides the colour.
+      var fill = fillOf(n, depth), onDark = n.isRoot && !fill;
+      if(household && CRM.isDark(n) && !n.bgColor) { card.classList.add('dark-card'); onDark = true; }
+      else if(fill) { card.style.setProperty('--card', fill); onDark = isDarkColour(fill); }
+      if(household && n.crm.highlightUntil === tdy) card.classList.add('moved-card');
       if(onDark) card.classList.add('on-dark');
 
       var show = config.Templates[n.template] && config.Templates[n.template].show;

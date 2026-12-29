@@ -6,7 +6,7 @@ window.CRM = (function() {
 
   // ---------- basics ----------
   function emptyDb() {
-    return {id: U.uuid(), config: {}, attempts: [], stageLog: [], clients: null, days: {}, imports: [], legacyWeekly: null, migratedAt: null, projectsSeeded: false, v151: true, notDuplicates: [], outlook: null};
+    return {id: U.uuid(), config: {}, attempts: [], stageLog: [], clients: null, days: {}, imports: [], legacyWeekly: null, migratedAt: null, projectsSeeded: false, v151: true, v152: true, notDuplicates: [], outlook: null};
   }
   function cfg() { return Object.assign({}, C.Defaults, state.db.config); }
   function stageDef(k) { return C.Stages.find(function(s) { return s.key === k; }) || null; }
@@ -124,6 +124,37 @@ window.CRM = (function() {
     return {branch: null, stage: null, character: null, tree: null};
   }
   function place(h) { return placeUnder(parentOf(h)); }
+
+  // ---------- colours ----------
+  // Tree roles gives a tree colours of its own (treeColor {bg, frame}). Every
+  // card takes them from the nearest tree that has them, unless one was picked
+  // on the card itself.
+  var PLAIN = ['#003168', '#0073cc']; // frame colours that older versions gave out by themselves
+  function pickedFrame(n) {
+    if(n.colorIsCustom) return n.color;
+    return n.color && PLAIN.indexOf(n.color) === -1 && n.color !== window.AppConfig.TemplateDefaultsColor[n.template] ? n.color : null;
+  }
+  function treeColor(n) {
+    var out = {bg: null, frame: null};
+    for(; n && !(out.bg && out.frame); n = parentOf(n)) if(n.treeColor) {
+      out.bg = out.bg || n.treeColor.bg || null; out.frame = out.frame || n.treeColor.frame || null;
+    }
+    return out;
+  }
+  function clearFrame(n) { n.color = window.NodeOps.defaultColorForTemplate(n.template); n.colorIsCustom = false; }
+  // Colour a whole tree. It covers colours picked on single cards in it, but not
+  // trees further in that have a colour of their own.
+  function setTreeColor(tree, bg, frame) {
+    var was = tree.treeColor || {}, next = {bg: bg || null, frame: frame || null};
+    tree.treeColor = next.bg || next.frame ? next : null;
+    function clear(n, key, fn) {
+      if(n !== tree && n.treeColor && n.treeColor[key]) return;
+      fn(n); n.children.forEach(function(c) { clear(c, key, fn); });
+    }
+    if(next.bg && next.bg !== was.bg) clear(tree, 'bg', function(n) { n.bgColor = null; });
+    if(next.frame && next.frame !== was.frame) clear(tree, 'frame', clearFrame);
+  }
+  function treeOf(n) { while(n && n.template !== 'Sub-Tree') n = parentOf(n); return n; }
   function hasLabelInside(n) {
     return (n.children || []).some(function(c) { return labelOf(c) || hasLabelInside(c); });
   }
@@ -236,6 +267,8 @@ window.CRM = (function() {
   function reparent(h, target) {
     var p = parentOf(h);
     if(p === target) return;
+    // In a new tree a card takes the colours of that tree. A tree keeps its own.
+    if(h.template !== 'Sub-Tree' && treeOf(p) !== treeOf(target)) window.NodeOps.bfs(h, function(n) { n.bgColor = null; clearFrame(n); });
     p.children = p.children.filter(function(c) { return c !== h; });
     var pos = window.NodeOps.nextChildPos(target, h), dx = pos.x - h.pos.x, dy = pos.y - h.pos.y;
     window.NodeOps.bfs(h, function(n) { if(n.pos) { n.pos.x += dx; n.pos.y += dy; } });
@@ -435,6 +468,8 @@ window.CRM = (function() {
     return displayName(a).localeCompare(displayName(b));
   }
   // Update ladders, stage history and new starts. Returns true if data changed.
+  var moves = [];
+  function takeMoves() { var m = moves; moves = []; return m; }
   function refresh() {
     var changed = false, t = today();
     households().forEach(function(h) {
@@ -443,7 +478,7 @@ window.CRM = (function() {
       var sk = stageKey(h);
       if(sk && c.stage !== sk) {
         state.db.stageLog.push({hid: h.id, from: c.stage || null, to: sk, at: stamp(), migrated: !!c.migrated && !c.stage});
-        if(c.stage) c.highlightUntil = t;
+        if(c.stage) { c.highlightUntil = t; moves.push({h: h, from: c.stage, to: sk}); }
         c.stage = sk; c.stageAt = t; changed = true;
       }
       if(sync(h)) changed = true;
@@ -626,7 +661,7 @@ window.CRM = (function() {
     isWorkday: isWorkday, workdayFrom: workdayFrom, addWorkdays: addWorkdays, addPeriod: addPeriod, blockNow: blockNow, stamp: stamp,
     ensure: ensure, people: people, hasPhone: hasPhone, hasEmail: hasEmail, displayName: displayName, aum: aum, fee: fee, missing: missing,
     labelOf: labelOf, labelName: labelName, place: place, placeUnder: placeUnder, unlabelled: unlabelled, findTree: findTree, addAllTrees: addAllTrees,
-    stageKey: stageKey, stageName: stageName, moveTo: moveTo, reparent: reparent, isProject: isProject, projectTasks: projectTasks, seedProjects: seedProjects, completeTask: completeTask, upgrade151: upgrade151,
+    stageKey: stageKey, stageName: stageName, moveTo: moveTo, reparent: reparent, takeMoves: takeMoves, pickedFrame: pickedFrame, treeColor: treeColor, setTreeColor: setTreeColor, clearFrame: clearFrame, stageDef: stageDef, isProject: isProject, projectTasks: projectTasks, seedProjects: seedProjects, completeTask: completeTask, upgrade151: upgrade151,
     cancelMeeting: cancelMeeting, upcoming: upcoming, restartAfter: restartAfter, ensureTree: ensureTree, gapsOf: gapsOf, meetings: meetings, meetingEnded: meetingEnded, openMeeting: openMeeting,
     dueTasks: dueTasks, notesOf: notesOf, log: log, counts: counts, isDark: isDark, cadence: cadence, pattern: pattern, every: every,
     restartNow: restartNow, recordMiss: recordMiss, recordSuccess: recordSuccess, removeEntry: removeEntry, syncNote: syncNote, push: push,

@@ -200,6 +200,7 @@ window.Importer = (function() {
     var came = Object.keys(rep.after).reduce(function(s, k) { return s + rep.after[k]; }, 0) - bios + acct.entry + acct.dropped;
     rep.inCount = went; rep.outCount = came; rep.ok = went === came;
     db.migratedAt = U.today();
+    db.v152 = false; // its cards still need room for the larger trees
     return {map: raw, db: db, report: rep};
   }
 

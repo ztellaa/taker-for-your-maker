@@ -2,7 +2,7 @@
 // (IndexedDB) and, when connected, the CRM folder on disk.
 window.Storage = (function() {
   var state = window.AppState, nodeOps = window.NodeOps, CRM = window.CRM, FP = window.FilePersistence, U = window.Utils;
-  var VERSION = '15.1.0', APP = 'scwm-crm', BROWSER_KEY = 'current', BEFORE_KEY = 'before-15.1';
+  var VERSION = '15.2.0', APP = 'scwm-crm', BROWSER_KEY = 'current', BEFORE = ['before-15.1', 'before-15.2'];
   var savedAt = 0, saving = Promise.resolve();
 
   function payload() {
@@ -32,7 +32,7 @@ window.Storage = (function() {
   function applyV15(d, fromDisk) {
     state.map = d.map;
     state.db = Object.assign(CRM.emptyDb(), d.db);
-    state.db.v151 = !!d.db.v151;
+    state.db.v151 = !!d.db.v151; state.db.v152 = !!d.db.v152;
     state.mapBgColor = d.mapBgColor || null;
     state.selectedId = state.map.id;
     state.multiSelectedIds.clear();
@@ -45,26 +45,30 @@ window.Storage = (function() {
     refreshAll();
     upgrade();
   }
-  // A save from 15.0: keep it as it was, then clear its old tasks. Without a
-  // kept copy nothing is changed, and it tries again next time.
+  // An older save: keep it as it was, then bring it up to date. 15.1 cleared old
+  // tasks, 15.2 makes room for larger trees. Without a kept copy nothing is
+  // changed, and it tries again next time.
   function upgrade() {
-    if(state.db.v151) return Promise.resolve();
+    if(state.db.v151 && state.db.v152) return Promise.resolve();
     var db = state.db;
-    return FP.browserSet(BEFORE_KEY, JSON.parse(JSON.stringify(payload()))).then(function() {
-      if(state.db !== db || db.v151) return;
-      CRM.upgrade151();
+    return FP.browserSet(BEFORE[db.v151 ? 1 : 0], JSON.parse(JSON.stringify(payload()))).then(function() {
+      if(state.db !== db || (db.v151 && db.v152)) return;
+      if(!db.v152) { nodeOps.makeRoom(); db.v152 = true; }
+      if(!db.v151) CRM.upgrade151();
       markDirty();
       refreshAll();
       return keepUpgradeBackup();
-    }).catch(function(e) { console.error('Upgrade to 15.1 failed', e); });
+    }).catch(function(e) { console.error('Upgrade failed', e); });
   }
   // Move that copy into backups/permanent as soon as a folder is connected.
   function keepUpgradeBackup() {
     if(!FP.isConnected()) return Promise.resolve(false);
-    return FP.browserGet(BEFORE_KEY).then(function(d) {
-      if(!d) return false;
-      return FP.snapshotPermanent(d, 'before-15.1').then(function(ok) { return ok ? FP.browserSet(BEFORE_KEY, null).then(function() { return true; }) : false; });
-    }).catch(function(e) { console.error('Backup before 15.1 failed', e); return false; });
+    return Promise.all(BEFORE.map(function(key) {
+      return FP.browserGet(key).then(function(d) {
+        if(!d) return false;
+        return FP.snapshotPermanent(d, key).then(function(ok) { return ok ? FP.browserSet(key, null).then(function() { return true; }) : false; });
+      });
+    })).then(function(r) { return r.some(Boolean); }).catch(function(e) { console.error('Backup before the upgrade failed', e); return false; });
   }
   function startEmpty() {
     state.map = nodeOps.newNode('My CRM', 'Sub-Tree', null);

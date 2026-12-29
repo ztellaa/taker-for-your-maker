@@ -26,8 +26,8 @@ The application uses vanilla JavaScript with modules loaded via script tags in a
 12. **storage.js** - Saving, loading, exports, permanent backups (`protect`)
 13. **render.js** - Mind map
 14. **touch-tracker.js** - Toast helper (old name)
-15. **attempt.js** - Attempt window, goal fireworks and sound, and `Popup`, the general window
-16. **card-forms.js** - The part of the edit window that differs by card type (Bio, note, meeting, gaps, tree role)
+15. **attempt.js** - Attempt window, goal fireworks and sound, `Popup`, the general window, and `Movable`, which lets a window be dragged by its heading
+16. **card-forms.js** - The part of the edit window that differs by card type (Bio, note, meeting, gaps, tree role), and the Gaps window, which isn't a modal and saves as you go
 17. **worklist.js** - Tasks view, notice strip, tree roles window
 18. **import-ui.js** - Dry-run report and Migrate
 19. **clients.js** - Weekly Salesforce CSV and warm-up list
@@ -49,7 +49,7 @@ Every card is `{id, title, template, status, due, notes, fields, freq, highlight
 - **Task**: `repeat` (a key of `CrmConfig.Repeats`, or empty), `repeatDay`, `doneLog[]`. Finish one with `CRM.completeTask()`, never by setting `status`
 - **Gaps**: `slots[]` of `{code, text}`, up to 8; one card per household
 
-`state.db` holds `config` (overrides of `CrmConfig.Defaults`), `attempts` (the log every counter is worked out from), `stageLog`, `clients`, `days` (goals fired, warm-up picks), `imports`, `legacyWeekly`, `notDuplicates` and `outlook`. `v151` marks a save that has had its old tasks cleared (`Storage.upgrade`, once, after a backup).
+`state.db` holds `config` (overrides of `CrmConfig.Defaults`), `attempts` (the log every counter is worked out from), `stageLog`, `clients`, `days` (goals fired, warm-up picks), `imports`, `legacyWeekly`, `notDuplicates` and `outlook`. `v151` marks a save that has had its old tasks cleared, `v152` one with room for the larger trees (`Storage.upgrade`, once, after a backup).
 
 Local date-times are `YYYY-MM-DDTHH:MM` in Calgary time. Use `Utils.today()`, `Utils.calgaryNow()` and `CRM.stamp()`, never `new Date().toISOString()`.
 
@@ -63,6 +63,8 @@ Local date-times are `YYYY-MM-DDTHH:MM` in Calgary time. Use `Utils.today()`, `U
 - **Tasks view** shows the next 5, 10, 20 or all contacts per group (`perGroup`, 0 = all): today's list first, then whoever is due soonest.
 - **Clients**: 2 to 4 a day (`clientsMin`, `clientsMax`). Those due, topped up to 2 with clients due within 2 weeks. More than today's show only under the Clients filter.
 - **Success** resets "since last successful" and returns a prospect after 7 days, unless a meeting is booked. A held meeting's Note resets the counters but isn't an attempt.
+- **Salesforce client CSV** dates are YYYY-MM-DD. DD/MM/YYYY is still read.
+- **Discovery**: a prospect who moves there from an earlier stage sets off one small firework (`Attempt.pop`, from `CRM.takeMoves()`).
 - **Dark**: prospects only, above 30 misses since the last success or reset. They leave the list until reviewed.
 - The importer leaves old tasks out and lists them in its report. Migrated history never counts in the counters, goals or scorecard.
 - After changing cards or logs directly, call `Storage.markDirty()` (it also clears the CRM cache), then `Render.renderMindMap()` and `Render.buildList()`. If you read CRM results before that, call `CRM.invalidate()` first.
@@ -85,9 +87,13 @@ The mind map uses a dual-layer rendering approach:
 
 Coordinates are managed through `state.zoom`, `state.tx`, `state.ty` and individual `node.pos` values. The stage transform combines global pan/zoom with per-node positions. On launch, the viewport is centered on the root node (`events.centerOnNode(state.map)`, called from `main.js:init()`).
 
-Card colour order: dark (deep red), moved to a new stage today, the card's own background colour, default. `lookOf()` in `render.js` gives `--c`: the colour Jon picked, else the colour of the branch (`CrmConfig.Branches`). `.on-dark` flips the text for dark backgrounds.
+Every card has a background (`--card`, drawn as a slight left to right gradient) and a frame (`--c`, also the icon and links). Background order: `bgColor` picked on the card, dark (deep red), the colour of its tree, default (`fillOf()` in `render.js`). Frame order: `CRM.pickedFrame()`, the colour of its tree, the type or branch (`lookOf()`). **Tree colours** are `treeColor {bg, frame}` on a Sub-Tree, set in the Tree roles window with `CRM.setTreeColor()` and inherited until a tree further in has its own. `CRM.reparent()` clears colours picked on a card that moves to another tree. A card moved to a new stage today gets a gold edge and a chip.
+
+**Size**: trees are drawn at `scale` (default 1.5, `NodeOps.scaleOf()`) with the CSS `scale` property, so `offsetHeight` is the unscaled height. Use `NodeOps.setScale()` to change it. `NodeOps.makeRoom()` ran once per older save (`db.v152`). `.on-dark` flips the text for dark backgrounds.
 
 - **Selection highlight** (v14.2.1) - `render.js:highlightSelection()` gives selected cards a thick blue outline (3px width), doubled reach for multi-selected cards (`state.multiSelectedIds`) vs. a single selection. Since `.node` cards live inside the zoom-scaled `#stage`, the outline width/offset are divided by `state.zoom` so they read as a consistent on-screen size at any zoom level - re-applied after every zoom change (`events.js`: `applyZoom()`, the wheel handler, and `zoomResetBtn`), not just on selection changes.
+
+Dragging the empty map and letting go throws it (`startGlide()` in `events.js`). Call `stopGlide()` before setting `state.tx` or `state.ty` yourself.
 
 ### Multi-select (v14.2)
 
@@ -161,7 +167,7 @@ python -m http.server 8000
 
 ### Changing persistence format
 - `Storage.VERSION`, `payload()` and `applyV15()` in `storage.js`; older versions in `importer.js`
-- Current version: 15.1.0. The Outlook import is described in `docs/outlook-calendar-import.md`; its macro is `docs/outlook-export.bas`
+- Current version: 15.2.0. The Outlook import is described in `docs/outlook-calendar-import.md`; its macro is `docs/outlook-export.bas`
 
 ## Date Formatting
 
