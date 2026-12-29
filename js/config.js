@@ -55,8 +55,8 @@ window.AppConfig = {
         var U = window.Utils, CRM = window.CRM, esc = U.esc, info = [], ps = CRM.people(n);
         ps.forEach(function(p) {
           var who = ps.length > 1 && p.first ? '<span class="muted">' + esc(p.first) + '</span> ' : '';
-          if(p.email) info.push('<div>' + who + '<a href="mailto:' + esc(p.email) + '">' + esc(p.email) + '</a></div>');
-          if(p.cell || p.phone) info.push('<div>' + who + esc(p.cell || p.phone) + '</div>');
+          if(p.email) info.push('<div>' + who + U.emailLink(p.email) + '</div>');
+          if(p.cell || p.phone) info.push('<div>' + who + U.phoneLink(p.cell || p.phone) + '</div>');
         });
         return '<strong>' + esc(CRM.displayName(n)) + '</strong>' + (info.length ? '<div class="contact-info">' + info.join('') + '</div>' : '');
       }
@@ -81,15 +81,15 @@ window.AppConfig = {
     'Meeting': {
       fields: {'Tags':''},
       show: function(n) {
-        var F = window.CardForms;
-        return '<strong>' + window.Utils.esc(F.typeName(n.mtype)) + '</strong><div class="card-text">' + F.when(n.start) + (n.location ? ' · ' + window.Utils.esc(n.location) : '') + '</div>';
+        var F = window.CardForms, type = F.typeName(n.mtype);
+        return '<strong>' + window.Utils.esc(n.title || type) + '</strong><div class="card-text">' + (n.title && n.title !== type ? window.Utils.esc(type) + ' · ' : '') + F.when(n.start) + (n.location ? ' · ' + window.Utils.esc(n.location) : '') + '</div>';
       }
     },
     'Sub-Tree': {
       fields: {'Tags':''},
       show: function(n, depth) {
         var esc = window.Utils.esc, t = window.CRM.totals(n), money = function(x) { return '$' + Math.round(x).toLocaleString('en-CA'); };
-        return '<strong style="font-size:' + Math.max(16, 28 - depth * 2) + 'px;display:block;line-height:1.1">' + esc(n.title) + '</strong>' +
+        return '<strong style="font-size:' + Math.max(15, 26 - depth * 4) + 'px;display:block;line-height:1.1">' + esc(n.title) + '</strong>' +
           (n.notes ? '<div class="card-text">' + esc(n.notes) + '</div>' : '') +
           (t.potential ? '<div class="aum-line">Potential AUM: ' + money(t.potential) + (t.large ? ' (large: ' + money(t.large) + ')' : '') + '</div>' : '') +
           (t.won ? '<div class="aum-line won">Won Clients AUM: ' + money(t.won) + '</div>' : '');

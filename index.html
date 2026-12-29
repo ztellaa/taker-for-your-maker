@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<title>RBC Wealth Map – v15</title>
+<title>RBC Wealth Map – v15.1</title>
 <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -40,6 +40,8 @@
       <button class="btn" id="mailingBtn" type="button">Mailing</button>
       <button class="btn" id="importBtn" type="button" title="Add leads from a CSV">Import leads</button>
       <button class="btn" id="clientsBtn" type="button" title="Import the weekly Salesforce client list">Clients CSV</button>
+      <button class="btn" id="outlookBtn" type="button" title="Add meetings from an Outlook calendar export">Outlook</button>
+      <button class="btn" id="complicationsBtn" type="button" title="Fix problems in your data">Complications</button>
       <div class="search-container">
         <input id="search" type="text" placeholder="Search nodes…" />
         <button class="btn small" id="searchHelpBtn" type="button" title="Search help">?</button>
@@ -51,7 +53,7 @@
         <button class="btn" id="viewList" type="button">Tasks</button>
         <button class="btn" id="viewAnalytics" type="button">Scorecard</button>
       </div>
-      <span class="today-count" title="Attempts today"><b id="todayCount">0 / 45</b><i><i id="todayBar"></i></i></span>
+      <span class="today-count" title="Attempts today"><b id="todayCount">0 / 35</b><i><i id="todayBar"></i></i></span>
       <button class="btn" id="muteBtn" type="button" aria-label="Mute goal sounds">🔊</button>
       <span id="undoIndicator" class="undo-indicator" title="Undo: Ctrl+Z, Redo: Ctrl+Shift+Z">0 undo</span>
       <button class="btn" id="shortcutsBtn" type="button" title="Keyboard shortcuts">⌨</button>
@@ -79,6 +81,7 @@
         <svg class="links" id="linkLayer"></svg>
         <div id="nodeLayer"></div>
       </div>
+      <div class="selection-bar" id="selectionBar" hidden></div>
     </div>
     <div class="stats-bar">
       <div class="stat"><span>Households:</span><span class="stat-value" id="statContacts">0</span></div>
@@ -90,6 +93,7 @@
   <section id="listView" aria-label="Task List">
     <div class="list-toolbar">
       <div class="toggle" id="statusFilters" aria-label="Task filters"></div>
+      <div class="show-limit" id="showLimit" aria-label="How many contacts to show"></div>
     </div>
     <div class="list" id="taskList"></div>
   </section>
@@ -109,7 +113,7 @@
       </select></div>
       <div class="field"><label for="f_due">Due date</label><input id="f_due" type="date" /></div>
       <div class="field"><label for="f_lastcontact">Last Contact</label><input id="f_lastcontact" type="date" /></div>
-      <div class="field"><label for="f_nextcontact">Next Contact</label><input id="f_nextcontact" type="date" /></div>
+      <div class="field"><label for="f_nextcontact" title="Worked out from the call plan and booked meetings. To hold calls, use Pause calls until, in Call plan.">Next Contact (set by the CRM)</label><input id="f_nextcontact" type="date" /></div>
       <div class="field"><label for="f_freq">Contact Frequency</label><select id="f_freq">
         <option value="">—</option>
         <option value="daily">Daily</option>
@@ -366,6 +370,9 @@ John Smith,john@example.com,555-123-4567,https://www.linkedin.com/in/example,Met
 
 <!-- Attempt window. Not a modal: the map and list stay usable behind it -->
 <div class="attempt-window" id="attemptWindow" role="dialog" aria-label="Attempt" hidden></div>
+<!-- Complications window. Not a modal either -->
+<div class="attempt-window tool-window" id="toolWindow" role="dialog" aria-label="Complications" hidden></div>
+<input type="file" id="outlookFile" accept=".json,application/json" style="display:none" />
 <input type="file" id="clientsFile" accept=".csv" style="display:none" />
 
 <!-- Load modules in dependency order -->
@@ -388,6 +395,8 @@ John Smith,john@example.com,555-123-4567,https://www.linkedin.com/in/example,Met
 <script src="js/worklist.js"></script>
 <script src="js/import-ui.js"></script>
 <script src="js/clients.js"></script>
+<script src="js/outlook.js"></script>
+<script src="js/complications.js"></script>
 <script src="js/cairn.js"></script>
 <script src="js/scorecard.js"></script>
 <script src="js/editor.js"></script>

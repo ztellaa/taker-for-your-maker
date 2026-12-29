@@ -63,6 +63,8 @@ window.Main = (function() {
     window.Worklist.init();
     window.Attempt.init();
     window.Clients.init();
+    window.Outlook.init();
+    window.Complications.init();
     window.addEventListener('resize', function() { render.renderMindMap(); });
 
     return storage.restore().then(function() {

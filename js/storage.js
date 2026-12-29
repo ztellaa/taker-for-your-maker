@@ -2,7 +2,7 @@
 // (IndexedDB) and, when connected, the CRM folder on disk.
 window.Storage = (function() {
   var state = window.AppState, nodeOps = window.NodeOps, CRM = window.CRM, FP = window.FilePersistence, U = window.Utils;
-  var VERSION = '15.0.0', APP = 'scwm-crm', BROWSER_KEY = 'current';
+  var VERSION = '15.1.0', APP = 'scwm-crm', BROWSER_KEY = 'current', BEFORE_KEY = 'before-15.1';
   var savedAt = 0, saving = Promise.resolve();
 
   function payload() {
@@ -32,6 +32,7 @@ window.Storage = (function() {
   function applyV15(d, fromDisk) {
     state.map = d.map;
     state.db = Object.assign(CRM.emptyDb(), d.db);
+    state.db.v151 = !!d.db.v151;
     state.mapBgColor = d.mapBgColor || null;
     state.selectedId = state.map.id;
     state.multiSelectedIds.clear();
@@ -42,6 +43,28 @@ window.Storage = (function() {
     if(fromDisk) FP.browserSet(BROWSER_KEY, d).catch(function() {});
     else markDirty();
     refreshAll();
+    upgrade();
+  }
+  // A save from 15.0: keep it as it was, then clear its old tasks. Without a
+  // kept copy nothing is changed, and it tries again next time.
+  function upgrade() {
+    if(state.db.v151) return Promise.resolve();
+    var db = state.db;
+    return FP.browserSet(BEFORE_KEY, JSON.parse(JSON.stringify(payload()))).then(function() {
+      if(state.db !== db || db.v151) return;
+      CRM.upgrade151();
+      markDirty();
+      refreshAll();
+      return keepUpgradeBackup();
+    }).catch(function(e) { console.error('Upgrade to 15.1 failed', e); });
+  }
+  // Move that copy into backups/permanent as soon as a folder is connected.
+  function keepUpgradeBackup() {
+    if(!FP.isConnected()) return Promise.resolve(false);
+    return FP.browserGet(BEFORE_KEY).then(function(d) {
+      if(!d) return false;
+      return FP.snapshotPermanent(d, 'before-15.1').then(function(ok) { return ok ? FP.browserSet(BEFORE_KEY, null).then(function() { return true; }) : false; });
+    }).catch(function(e) { console.error('Backup before 15.1 failed', e); return false; });
   }
   function startEmpty() {
     state.map = nodeOps.newNode('My CRM', 'Sub-Tree', null);
@@ -51,6 +74,7 @@ window.Storage = (function() {
     state.pristine = true;
     CRM.invalidate();
     CRM.addAllTrees();
+    CRM.seedProjects();
     nodeOps.tidySubtree(state.map.id);
     nodeOps.bfs(state.map, function(n) { n.collapsed = false; });
     nodeOps.tidySubtree(state.map.id);
@@ -120,7 +144,7 @@ window.Storage = (function() {
   }
 
   return {
-    VERSION: VERSION, markDirty: markDirty, info: info, countHouseholds: countHouseholds, applyV15: applyV15, restore: restore,
+    VERSION: VERSION, markDirty: markDirty, info: info, countHouseholds: countHouseholds, applyV15: applyV15, keepUpgradeBackup: keepUpgradeBackup, restore: restore,
     oldBrowserSave: oldBrowserSave, download: download, downloadCurrent: downloadCurrent, exportFile: exportFile, openAny: openAny,
     lossWarning: lossWarning, protect: protect, snapshotBackup: snapshotBackup, startEmpty: startEmpty, refreshAll: refreshAll,
     settled: function() { return saving; }

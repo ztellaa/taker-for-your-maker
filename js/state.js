@@ -22,7 +22,6 @@ window.AppState = {
 
   // Drag state
   drag: null,
-  dragStartPos: null,
   isPanning: false,
   panStart: null,
 

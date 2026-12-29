@@ -4,12 +4,15 @@
 window.CrmConfig = (function() {
   var Defaults = {
     dailyCap: 45,
+    dailyMin: 35,   // the day's goal. New households are started until the day holds this many
+    perGroup: 5,    // contacts shown per group in the Tasks view. 0 = all
+    ownDomains: ['rbc.com'], // colleagues: never matched to a card in the Outlook import
     newPerDay: 4,
     goals: [10, 20, 30, 40],
     redSinceSuccess: 10,
     darkEver: 30,
     recheckDays: 7,
-    warmupPerDay: 3,
+    warmupPerDay: 5,
     clientMaxAttemptsPerDay: 2,
     csvMaxAgeDays: 7,
     muted: false,
@@ -26,12 +29,13 @@ window.CrmConfig = (function() {
   // A Sub-Tree is given a role with one label. Households take the role of
   // their nearest labelled ancestor.
   var Branches = [
-    {key: 'prospecting', name: 'Prospecting', character: 'prospect', cadence: 'hard_contact'},
-    {key: 'coi', name: 'COI', character: 'coi', cadence: 'coi_quarterly'},
-    {key: 'social', name: 'Social', character: 'social', cadence: 'social'},
-    {key: 'community', name: 'Community Work', character: 'community', cadence: 'none'},
-    {key: 'not_yet', name: 'Not Yet Prospects', character: 'not_yet', cadence: 'none'},
-    {key: 'other', name: 'Other (no calls)', character: 'other', cadence: 'none'}
+    {key: 'prospecting', color: '#005daa', name: 'Prospecting', character: 'prospect', cadence: 'hard_contact'},
+    {key: 'coi', color: '#0f766e', name: 'COI', character: 'coi', cadence: 'coi_quarterly'},
+    {key: 'social', color: '#c2410c', name: 'Social', character: 'social', cadence: 'social'},
+    {key: 'projects', color: '#7c3aed', name: 'Projects', character: 'project', cadence: 'none'}, // things to do, not people
+    {key: 'community', color: '#15803d', name: 'Community Work', character: 'community', cadence: 'none'},
+    {key: 'not_yet', color: '#64748b', name: 'Not Yet Prospects', character: 'not_yet', cadence: 'none'},
+    {key: 'other', color: '#64748b', name: 'Other (no calls)', character: 'other', cadence: 'none'}
   ];
 
   // limit = days in stage before a household is flagged stuck (workdays if limitWork)
@@ -73,12 +77,16 @@ window.CrmConfig = (function() {
     {key: 'P14D', name: 'Bi-weekly'}, {key: 'P1M', name: 'Monthly'}, {key: 'P3M', name: 'Quarterly'},
     {key: 'P6M', name: 'Twice a year'}, {key: 'P1Y', name: 'Annually'}
   ];
+  // How often a Task card comes back once it is done
+  var Repeats = [['','Once'],['P1D','Daily (workdays)'],['P7D','Weekly'],['P14D','Bi-weekly'],['P1M','Monthly'],['P3M','Quarterly'],['P6M','Twice a year'],['P1Y','Annually']];
+  // Put in the Projects tree the first time. weekday: 1 = Monday
+  var StarterProjects = [{title: 'Social media posts', repeat: 'P7D', weekday: 1}, {title: 'Mailing list email', repeat: 'P7D', weekday: 3}];
   var LegacyFreq = {monthly: 'P1M', quarterly: 'P3M', biannually: 'P6M', annually: 'P1Y'};
   var Segments = {'Top': 'P3M', 'A': 'P3M', 'B': 'P3M', 'C': 'P3M', 'D': 'P1Y'};
 
   var Channels = [['phone','Phone'],['text','Text'],['email','Email'],['linkedin','LinkedIn']];
   var NoteChannels = Channels.concat([['meeting','Meeting'],['in_person','In person']]);
-  var MeetingTypes = [['call','Call'],['coffee','Coffee'],['discovery','Discovery'],['presentation','Presentation'],
+  var MeetingTypes = [['meeting','Meeting'],['call','Call'],['coffee','Coffee'],['discovery','Discovery'],['presentation','Presentation'],
                       ['execution','Execution'],['review','Review'],['coi','COI'],['community','Community']];
   var HouseholdTypes = [['','Not set'],['couple','Couple'],['family','Family'],['individual','Individual'],['business_owner','Business owner'],
                         ['professional','Professional'],['foundation','Foundation'],['other','Other']];
@@ -143,7 +151,7 @@ window.CrmConfig = (function() {
 
   return {
     Defaults: Defaults, Branches: Branches, Stages: Stages, Cadence: Cadence, BlocksByCount: BlocksByCount,
-    Frequencies: Frequencies, LegacyFreq: LegacyFreq, Segments: Segments, Channels: Channels, NoteChannels: NoteChannels,
+    Frequencies: Frequencies, Repeats: Repeats, StarterProjects: StarterProjects, LegacyFreq: LegacyFreq, Segments: Segments, Channels: Channels, NoteChannels: NoteChannels,
     MeetingTypes: MeetingTypes, HouseholdTypes: HouseholdTypes, LeadSources: LeadSources, Targets: Targets, Gaps: Gaps
   };
 })();

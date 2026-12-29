@@ -23,7 +23,7 @@ window.CardForms = (function() {
       if(s.group && cur !== s.key) return;
       out.push(['stage:' + s.key, (s.branch === 'coi' ? '' : 'Prospecting › ') + CRM.stageName(s.key)]);
     });
-    C.Branches.forEach(function(b) { if(b.key !== 'prospecting') out.push(['branch:' + b.key, b.name]); });
+    C.Branches.forEach(function(b) { if(b.key !== 'prospecting' && b.key !== 'projects') out.push(['branch:' + b.key, b.name]); });
     if(cur) sel = cur.indexOf('branch_') === 0 ? 'branch:' + cur.slice(7) : 'stage:' + cur;
     return {list: out, sel: sel};
   }
@@ -63,7 +63,7 @@ window.CardForms = (function() {
       return '<div class="bio-note"><div class="muted">' + when(x.at) + ' · ' + (x.kind === 'contact' ? '<b class="green">Contact</b> by ' + esc(chName(x.channel).toLowerCase() || 'unknown') : 'For information only') + ' · ' + esc(x.title) + (x.revisions && x.revisions.length ? ' · edited ' + x.revisions.length + ' time' + (x.revisions.length > 1 ? 's' : '') : '') + '</div><textarea rows="' + Math.min(10, Math.max(2, (x.notes || '').split('\n').length)) + '" data-note="' + x.id + '">' + esc(x.notes || '') + '</textarea></div>';
     }).join('') || '<p class="muted">None yet.</p>') + '</details>';
     function list(t, arr, fn) { return '<details class="bio"><summary>' + t + ' (' + arr.length + ')</summary>' + (arr.map(function(x) { return '<div class="bio-line">' + fn(x) + '</div>'; }).join('') || '<p class="muted">None.</p>') + '</details>'; }
-    html += list('Meetings', ms.slice().reverse(), function(x) { return when(x.start) + ' · ' + esc(typeName(x.mtype)) + ' · ' + x.status + (x.location ? ' · ' + esc(x.location) : ''); });
+    html += list('Meetings', ms.slice().reverse(), function(x) { return when(x.start) + ' · ' + esc(x.title) + ' · ' + esc(typeName(x.mtype)) + ' · ' + x.status + (x.location ? ' · ' + esc(x.location) : ''); });
     html += list('Tasks', ts, function(x) { return esc(x.title) + ' · ' + esc(U.labelStatus(x.status)) + (x.due ? ' · ' + when(x.due) : ''); });
     html += list('Attempt log', log, function(x) { return when(x.at) + ' · ' + esc(chName(x.channel) || 'channel unknown') + ' · ' + ({success: 'reached', missed: 'missed', unknown: 'result unknown (older version)'}[x.result]) + (x.notes ? '<div class="muted">' + esc(x.notes) + '</div>' : ''); });
     html += list('Stage history', hist, function(x) { return when(x.at) + ' · ' + (x.from ? esc(CRM.stageName(x.from)) + ' to ' : '') + esc(CRM.stageName(x.to)); });
@@ -71,23 +71,30 @@ window.CardForms = (function() {
   }
   function typeName(k) { var t = C.MeetingTypes.find(function(x) { return x[0] === k; }); return t ? t[1] : k; }
 
+  function gapsCard(h) { return h ? nodeOps.getContactDescendants(h, 'Gaps')[0] || null : null; }
   function noteForm(n, o) {
+    var h = nodeOps.findParentContact(n.id), g = gapsCard(h) || {slots: []};
     var contact = o.reached || n.kind === 'contact';
     return '<div class="grid2"><div class="field" style="grid-column:1/-1"><label>What is this note?</label><div class="radios">' +
       '<label><input type="radio" name="x_kind" value="info"' + (contact ? '' : ' checked') + '> For information only</label>' +
       '<label><input type="radio" name="x_kind" value="contact"' + (contact ? ' checked' : '') + '> I reached them</label></div></div>' +
       field('Date and time', '<input type="datetime-local" id="x_at" value="' + esc((n.at || CRM.stamp()).slice(0,16)) + '">') +
       '<div class="field" id="x_chWrap"><label>Channel</label><select id="x_channel">' + opts(C.NoteChannels, o.channel || n.channel || 'phone') + '</select></div></div>' +
-      (n.revisions && n.revisions.length ? '<details class="bio"><summary>Earlier versions (' + n.revisions.length + ')</summary>' + n.revisions.slice().reverse().map(function(r) { return '<div class="bio-line"><span class="muted">' + when(r.edited_at) + '</span><div>' + esc(r.text) + '</div></div>'; }).join('') + '</details>' : '');
+      (n.revisions && n.revisions.length ? '<details class="bio"><summary>Earlier versions (' + n.revisions.length + ')</summary>' + n.revisions.slice().reverse().map(function(r) { return '<div class="bio-line"><span class="muted">' + when(r.edited_at) + '</span><div>' + esc(r.text) + '</div></div>'; }).join('') + '</details>' : '') +
+      // The household's gaps, open for editing while the note is being written
+      (h ? '<details class="bio" id="x_gaps"><summary>Gaps for ' + esc(CRM.displayName(h)) + ' (' + g.slots.length + ')</summary>' + gapsForm(g) + '</details>' : '');
   }
   function meetingForm(m) {
     var mins = m.start && m.end ? Math.max(15, Math.round((Date.parse(m.end + ':00Z') - Date.parse(m.start + ':00Z')) / 60000)) : 60;
-    var ro = m.source === 'outlook' ? ' disabled' : '';
-    return '<div class="grid2">' + field('Date and time', '<input type="datetime-local" id="x_start" value="' + esc(m.start || '') + '"' + ro + '>') +
-      field('Minutes', '<input type="number" id="x_mins" min="15" step="15" value="' + mins + '"' + ro + '>') +
-      field('Type', '<select id="x_mtype"' + ro + '>' + opts(C.MeetingTypes, m.mtype) + '</select>') +
-      field('Location', '<input id="x_loc" value="' + esc(m.location || '') + '"' + ro + '>') +
+    return (m.source === 'outlook' ? '<p class="muted">From your Outlook calendar. What you change here stays, unless the time changes in Outlook.</p>' : '') + '<div class="grid2">' + field('Date and time', '<input type="datetime-local" id="x_start" value="' + esc(m.start || '') + '">') +
+      field('Minutes', '<input type="number" id="x_mins" min="15" step="15" value="' + mins + '">') +
+      field('Type', '<select id="x_mtype">' + opts(C.MeetingTypes, m.mtype) + '</select>') +
+      field('Location', '<input id="x_loc" value="' + esc(m.location || '') + '">') +
       field('Status', '<select id="x_mstatus">' + opts([['scheduled','Scheduled'],['held','Held'],['cancelled','Cancelled']], m.status) + '</select>') + '</div>';
+  }
+  function taskForm(t) {
+    return '<div class="grid2">' + field('How often', '<select id="x_repeat">' + opts(C.Repeats, t.repeat || '') + '</select>') + '</div>' +
+      '<p class="muted">A repeating task comes back on its next date once you mark it done.' + (t.doneLog && t.doneLog.length ? ' Last done ' + when(t.doneLog[t.doneLog.length - 1]) + ', ' + t.doneLog.length + ' time' + (t.doneLog.length > 1 ? 's' : '') + ' so far.' : '') + '</p>';
   }
   function gapsForm(g) {
     var lib = [['','No gap selected']].concat(C.Gaps.map(function(x) { return [x.code, x.code + ' · ' + x.name]; })), html = '<div id="x_tip" class="callout" hidden></div>';
@@ -120,8 +127,8 @@ window.CardForms = (function() {
 
   function fill(node, o) {
     var t = node.template, a = area();
-    a.innerHTML = t === 'Household' ? householdForm(node) : t === 'Note' ? noteForm(node, o) : t === 'Meeting' ? meetingForm(node) : t === 'Gaps' ? gapsForm(node) : t === 'Sub-Tree' ? treeForm(node) : '';
-    if(t === 'Gaps') { a.onchange = gapsChanged; gapsChanged(); } else a.onchange = null;
+    a.innerHTML = t === 'Household' ? householdForm(node) : t === 'Note' ? noteForm(node, o) : t === 'Meeting' ? meetingForm(node) : t === 'Gaps' ? gapsForm(node) : t === 'Task' ? taskForm(node) : t === 'Sub-Tree' ? treeForm(node) : '';
+    if(q('[data-slot]')) { a.onchange = gapsChanged; gapsChanged(); } else a.onchange = null;
     if(t === 'Note') {
       var tog = function() { q('#x_chWrap').style.display = q('[name=x_kind]:checked').value === 'contact' ? '' : 'none'; };
       qa('[name=x_kind]').forEach(function(r) { r.onchange = tog; }); tog();
@@ -175,7 +182,7 @@ window.CardForms = (function() {
       if(!q('#x_at').value) return 'Choose a date and time.';
       if(q('[name=x_kind]:checked').value === 'contact' && q('#x_at').value.slice(0,10) > U.today()) return 'A contact can\'t be in the future.';
     }
-    if(node.template === 'Gaps') {
+    if(q('[data-slot]')) {
       var codes = qa('[data-slot]').map(function(s) { return s.value; }).filter(Boolean);
       if(new Set(codes).size !== codes.length) return 'The same gap is selected twice.';
     }
@@ -192,6 +199,17 @@ window.CardForms = (function() {
         !confirm('This household has no gaps selected. Move it to Presentation anyway?')) return 'Not saved. Add a gap or choose another stage.';
     }
     return null;
+  }
+
+  function readSlots() { return qa('[data-slot]').map(function(s, i) { return s.value ? {code: s.value, text: q('[data-text="' + i + '"]').value.trim()} : null; }).filter(Boolean); }
+  // Gaps edited inside a note go to the household's Gaps card, made if needed
+  function saveNoteGaps(h) {
+    if(!h || !q('[data-slot]')) return;
+    var g = gapsCard(h), slots = readSlots(), was = g ? g.slots.map(function(s) { return {code: s.code, text: s.text || ''}; }) : [];
+    if(JSON.stringify(slots) === JSON.stringify(was)) return;
+    if(!g) { g = nodeOps.newNode('Gaps', 'Gaps', h); h.children.push(g); }
+    g.slots = slots; g.updatedAt = CRM.stamp();
+    CRM.invalidate();
   }
 
   function save(node, o, text) {
@@ -226,29 +244,44 @@ window.CardForms = (function() {
       }
       CRM.invalidate();
       CRM.syncNote(node, node.source);
+      saveNoteGaps(nodeOps.findParentContact(node.id));
     }
     if(t === 'Meeting') {
-      if(node.source !== 'outlook') {
-        node.start = q('#x_start').value.slice(0,16);
-        node.end = new Date(Date.parse(node.start + ':00Z') + parseInt(q('#x_mins').value, 10) * 60000).toISOString().slice(0,16);
-        node.mtype = q('#x_mtype').value; node.location = q('#x_loc').value.trim();
-      }
-      var was = node.status; node.status = q('#x_mstatus').value; node.title = typeName(node.mtype);
+      // A meeting nobody named goes by its type, and follows it when that changes
+      if(!node.title || node.title === 'Meeting' || node.title === typeName(node.mtype)) node.title = typeName(q('#x_mtype').value);
+      node.start = q('#x_start').value.slice(0,16);
+      node.end = new Date(Date.parse(node.start + ':00Z') + parseInt(q('#x_mins').value, 10) * 60000).toISOString().slice(0,16);
+      node.mtype = q('#x_mtype').value; node.location = q('#x_loc').value.trim();
+      var was = node.status; node.status = q('#x_mstatus').value;
       CRM.invalidate();
       var h = nodeOps.findParentContact(node.id);
-      if(node.status === 'cancelled' && was !== 'cancelled' && h && CRM.place(h).character === 'prospect') CRM.restartNow(h);
+      if(node.status === 'cancelled' && was !== 'cancelled') CRM.cancelMeeting(node);
       if(node.status === 'held' && was !== 'held' && h) { node.status = was; setTimeout(function() { window.Worklist.held(node); }, 0); }
     }
+    if(t === 'Task') {
+      node.repeat = q('#x_repeat').value;
+      if(node.repeat && !node.due) node.due = U.today();
+      node.repeatDay = node.due ? +node.due.slice(8,10) : 0;
+      if(node.status === 'done' && node.repeat) CRM.completeTask(node);
+    }
     if(t === 'Gaps') {
-      node.slots = qa('[data-slot]').map(function(s, i) { return s.value ? {code: s.value, text: q('[data-text="' + i + '"]').value.trim()} : null; }).filter(Boolean);
+      node.slots = readSlots();
       node.updatedAt = CRM.stamp(); node.title = 'Gaps';
     }
-    if(t === 'Sub-Tree' && !node.isRoot) { node.label = q('#x_label').value || null; CRM.invalidate(); }
+    if(t === 'Sub-Tree' && !node.isRoot) setRole(node, q('#x_label').value || null);
+  }
+  // Projects are things to do, so a tree with people in it can't be one
+  function setRole(n, label) {
+    var people = false;
+    if(label === 'branch:projects') nodeOps.bfs(n, function(x) { if(x.template === 'Household') people = true; });
+    if(people) { window.TouchTracker.showToast('"' + n.title + '" holds people, so it can\'t be a Projects tree.'); return false; }
+    n.label = label; CRM.invalidate();
+    return true;
   }
   function editText(n, v) {
     v = v.trim(); if(v === (n.notes || '').trim()) return;
     n.revisions = n.revisions || [];
     n.revisions.push({text: n.notes, edited_at: CRM.stamp()}); n.notes = v;
   }
-  return {fill: fill, check: check, save: save, openGaps: openGaps, when: when, chName: chName, typeName: typeName, opts: opts};
+  return {fill: fill, check: check, save: save, openGaps: openGaps, when: when, chName: chName, typeName: typeName, opts: opts, setRole: setRole};
 })();

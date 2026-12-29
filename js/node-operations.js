@@ -18,24 +18,60 @@ window.NodeOps = (function() {
   }
 
   // Height of a card on the map, or a typical one when it isn't drawn yet
+  var CARD_W = 260, GAP_X = 300, GAP_Y = 20, PER_COLUMN = 8;
   function cardHeight(n) {
     var el = document.querySelector('.node[data-id="' + n.id + '"]');
-    return (el && el.offsetHeight) || (n.template === 'Household' ? 290 : 170);
+    return (el && el.offsetHeight) || (n.template === 'Household' ? 200 : 110);
+  }
+  // Boxes of every card on show, except `card` and what sits under it
+  function boxes(card) {
+    var skip = new Set(), out = [], visible = getVisibleIds();
+    if(card) bfs(card, function(n) { skip.add(n.id); });
+    bfs(state.map, function(n) { if(n.pos && visible.has(n.id) && !skip.has(n.id)) out.push({x: n.pos.x, y: n.pos.y, h: cardHeight(n)}); });
+    return out;
+  }
+  function isFree(list, x, y, h) {
+    return !list.some(function(b) { return x < b.x + CARD_W + 10 && b.x < x + CARD_W + 10 && y < b.y + b.h + 10 && b.y < y + h + 10; });
   }
 
-  // Where a new child of `parent` should land - directly below the lowest
-  // existing sibling, one card further down, at a fixed gapX from the
-  // parent. No randomness, and it looks at actual sibling positions rather
-  // than a naive child-count multiplier, so cards don't clump/scatter after
-  // siblings have been dragged around or auto-arranged. Same spacing
-  // convention as tidySubtree() (the "Arrange" function) for visual
-  // consistency between manual and auto-arranged layouts.
-  function nextChildPos(parent) {
+  // Where a card added to `parent` lands: the next place Arrange would give it.
+  // That is below the last card of its column, or in a new column once there
+  // are 8, and never on top of a card that is already there. Only the new card
+  // moves. `card` is the one being placed, when it exists already.
+  function nextChildPos(parent, card) {
     if(!parent || !parent.pos) return {x:0, y:0};
-    var gapX = 300;
-    var bottoms = (parent.children||[]).filter(function(c){ return c.pos; }).map(function(c){ return c.pos.y + cardHeight(c) + 20; });
-    var y = bottoms.length ? Math.max.apply(null, bottoms) : parent.pos.y;
-    return {x: parent.pos.x + gapX, y: y};
+    var sibs = (parent.children || []).filter(function(c) { return c.pos && c !== card; });
+    var h = card ? cardHeight(card) : 200, x = parent.pos.x + GAP_X, top = parent.pos.y, y = top, count = 0;
+    if(sibs.length) {
+      var last = sibs[sibs.length - 1], col = column(last);
+      if(!last.anchored) sibs.forEach(function(s) { var c = column(s); if(c.length > col.length) col = c; });
+      x = col[0].pos.x; count = col.length;
+      top = Math.min.apply(null, sibs.map(function(s) { return s.pos.y; }));
+      y = Math.max.apply(null, col.map(function(c) { return c.pos.y + cardHeight(c) + GAP_Y; }));
+    }
+    function column(s) { return sibs.filter(function(c) { return Math.abs(c.pos.x - s.pos.x) < 60; }); }
+    if(!state.map || parent.collapsed || !getVisibleIds().has(parent.id)) return count >= PER_COLUMN ? {x: x + GAP_X + 20, y: top} : {x: x, y: y};
+    var list = boxes(card);
+    if(count < PER_COLUMN && isFree(list, x, y, h)) return {x: x, y: y};
+    for(var k = 1; k <= 8; k++) {
+      for(var j = 0; j < PER_COLUMN; j++) {
+        var px = x + k * (GAP_X + 20), py = top + j * (h + GAP_Y);
+        if(isFree(list, px, py, h)) return {x: px, y: py};
+      }
+    }
+    while(!isFree(list, x, y, h)) y += 40;
+    return {x: x, y: y};
+  }
+
+  // A card dropped on top of another slides to the nearest free place
+  function settle(n) {
+    var list = boxes(n), h = cardHeight(n), best = null;
+    if(isFree(list, n.pos.x, n.pos.y, h)) return;
+    for(var dx = -640; dx <= 640; dx += 40) for(var dy = -800; dy <= 800; dy += 20) {
+      var d = dx * dx + dy * dy;
+      if((!best || d < best.d) && isFree(list, n.pos.x + dx, n.pos.y + dy, h)) best = {d: d, dx: dx, dy: dy};
+    }
+    if(best) bfs(n, function(x) { if(x.pos && (x === n || x.anchored || n.collapsed)) { x.pos.x += best.dx; x.pos.y += best.dy; } });
   }
 
   function newNode(title, tmpl, parent) {
@@ -71,7 +107,7 @@ window.NodeOps = (function() {
       collapsed: false,
       color: color,
       colorIsCustom: false,
-      anchored: false,
+      anchored: !!parent, // moves with its parent, like a card placed by Arrange
       children: [],
       pos: parent ? nextChildPos(parent) : {x:0,y:0}
     };
@@ -398,6 +434,7 @@ window.NodeOps = (function() {
   return {
     newNode: newNode,
     nextChildPos: nextChildPos,
+    settle: settle,
     bfs: bfs,
     findNode: findNode,
     getVisibleIds: getVisibleIds,

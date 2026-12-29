@@ -132,6 +132,9 @@ window.FilePersistence = (function() {
       if(!ok) return false;
       ready = true;
       setStatus('connected');
+      return window.Storage.keepUpgradeBackup().then(function() { return true; });
+    }).then(function(ok) {
+      if(!ok) return false;
       if(!window.Storage.info().pristine) window.Storage.markDirty();
       flushPending();
       if(window.Storage.info().pristine && window.ImportUI) window.ImportUI.offerFolder();

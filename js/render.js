@@ -7,6 +7,26 @@ window.Render = (function() {
   var nodeOps = window.NodeOps;
   var CRM = window.CRM;
 
+  var SELECT = '#1a73ff';
+  // Colours nobody picked by hand: those cards take the colour of their branch
+  var PLAIN = ['#003168', '#0073cc'];
+  function lookOf(n) {
+    if(n.color && PLAIN.indexOf(n.color) === -1 && n.color !== config.TemplateDefaultsColor[n.template]) return n.color;
+    if(['Task','Note','Meeting','Gaps'].indexOf(n.template) !== -1) return config.TemplateChipColors[n.template];
+    var b = CRM.placeUnder(n).branch;
+    return (b && b.color) || '#475569';
+  }
+  function isDarkColour(hex) { var c = utils.hexToRgb(hex); return (c.r * 299 + c.g * 587 + c.b * 114) / 1000 < 140; }
+
+  var ICON = {
+    Task: '<path d="M4 12.5l5 5L20 6.5"/>', Note: '<path d="M5 6h14M5 12h14M5 18h9"/>', Gaps: '<path d="M12 3l9 17H3zM12 10v4M12 17v.5"/>', Meeting: '<path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"/>',
+    child: '<path d="M5 12h13M13 7l5 5-5 5"/>', add: '<path d="M12 5v14M5 12h14"/>', fold: '<path d="M6 15l6-6 6 6"/>', unfold: '<path d="M6 9l6 6 6-6"/>',
+    edit: '<path d="M4 20l1-4L16.5 4.500l3 3L8 19z"/>', hl: '<path d="M6 21V4h12l-3 4 3 4H6"/>', del: '<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>'
+  };
+  function icon(k) { return '<svg viewBox="0 0 24 24" aria-hidden="true">' + ICON[k] + '</svg>'; }
+  function tool(act, k, label) { return '<button class="btn" data-act="' + act + '" type="button" title="' + label + '" aria-label="' + label + '">' + icon(k) + '</button>'; }
+  function initials(n) { return CRM.people(n).map(function(p) { return (p.first || p.last || '').charAt(0); }).join('').slice(0, 2).toUpperCase() || CRM.displayName(n).charAt(0).toUpperCase(); }
+
   function clearLayers() {
     dom.nodeLayer.innerHTML = '';
     dom.linkLayer.innerHTML = '';
@@ -33,11 +53,13 @@ window.Render = (function() {
     var singleOffset = 3 / zoom;
     var multiOffset = 9 / zoom; // keeps multi's total reach at 2x single's (width+offset: 12 vs 6)
 
+    if(window.Events) window.Events.selectionBar();
     utils.$$('.node', dom.nodeLayer).forEach(function(el) {
+      el.classList.toggle('selected', el.dataset.id === state.selectedId);
       var isMulti = state.multiSelectedIds && state.multiSelectedIds.has(el.dataset.id);
       var isSingle = el.dataset.id === state.selectedId;
       if(isMulti || isSingle) {
-        el.style.outline = width + 'px solid #ffffff';
+        el.style.outline = width + 'px solid ' + SELECT;
         el.style.outlineOffset = (isMulti ? multiOffset : singleOffset) + 'px';
       } else {
         el.style.outline = 'none';
@@ -55,25 +77,27 @@ window.Render = (function() {
     dom.linkLayer.innerHTML = '';
     var g = document.createElementNS('http://www.w3.org/2000/svg','g');
     g.setAttribute('fill','none');
+    g.setAttribute('stroke-linecap','round');
+    g.setAttribute('opacity','0.55');
     dom.linkLayer.appendChild(g);
 
-    nodeOps.bfs(state.map, function(n,p) {
-      if(!p) return;
-      if(!visible.has(n.id) || !visible.has(p.id)) return;
-
-      var nodeW = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--node-w')) || 260;
-      var pe = cardMap.get(p.id), ce = cardMap.get(n.id);
-      var y1 = p.pos.y + (((pe && pe.offsetHeight) || 80) / 2);
-      var y2 = n.pos.y + (((ce && ce.offsetHeight) || 80) / 2);
-      var x1 = p.pos.x + nodeW, x2 = n.pos.x, mid = (x1 + x2) / 2;
-
+    var at = {};
+    cardMap.forEach(function(el, id) { at[id] = el.offsetHeight; }); // read every height once, before drawing
+    nodeOps.bfs(state.map, function(n, p, depth) {
+      if(!p || !visible.has(n.id) || !visible.has(p.id)) return;
+      var y1 = p.pos.y + (at[p.id] || 80) / 2, y2 = n.pos.y + (at[n.id] || 80) / 2;
+      var right = n.pos.x + 130 >= p.pos.x + 130; // leave from the side the child is on
+      var x1 = p.pos.x + (right ? 260 : 0), x2 = n.pos.x + (right ? 0 : 260), bend = Math.max(40, Math.abs(x2 - x1) / 2) * (right ? 1 : -1);
       var path = document.createElementNS('http://www.w3.org/2000/svg','path');
-      path.setAttribute('d','M '+x1+' '+y1+' C '+mid+' '+y1+', '+mid+' '+y2+', '+x2+' '+y2);
-      path.setAttribute('opacity','0.7');
-      path.setAttribute('stroke', '#ffffff');
-      path.setAttribute('stroke-width','4');
+      path.setAttribute('d', 'M ' + x1 + ' ' + y1 + ' C ' + (x1 + bend) + ' ' + y1 + ', ' + (x2 - bend) + ' ' + y2 + ', ' + x2 + ' ' + y2);
+      path.setAttribute('stroke', lookOf(n.template === 'Household' || n.template === 'Sub-Tree' ? n : p));
+      path.setAttribute('stroke-width', Math.max(2, 6 - depth * 1.4));
       g.appendChild(path);
     });
+  }
+  // While cards are being dragged: only the links change
+  function redrawLinks() {
+    drawLinks(new Map(utils.$$('.node', dom.nodeLayer).map(function(el) { return [el.dataset.id, el]; })), nodeOps.getVisibleIds());
   }
 
   function chip(text, cls, title) { return '<span class="chip ' + (cls || '') + '"' + (title ? ' title="' + utils.esc(title) + '"' : '') + '>' + utils.esc(text) + '</span>'; }
@@ -94,9 +118,11 @@ window.Render = (function() {
     var lines = [];
     if(a) lines.push('<span>' + (p.stage && p.stage.counts === 'won' ? 'AUM' : 'Potential AUM') + ': <b>' + money(a) + '</b></span>');
     var m = CRM.openMeeting(n);
-    if(m) lines.push('<span class="badge' + (CRM.meetingEnded(m) ? ' danger' : '') + '">' + utils.esc(window.CardForms.typeName(m.mtype)) + ' ' + window.CardForms.when(m.start) + '</span>');
+    if(m) lines.push('<span class="badge' + (CRM.meetingEnded(m) ? ' danger' : '') + '">' + utils.esc((m.title || window.CardForms.typeName(m.mtype)).slice(0, 32)) + ' ' + window.CardForms.when(m.start) + '</span>');
     var t = nodeOps.getContactTasks(n).filter(function(x) { return x.status !== 'done' && x.status !== 'cancelled' && x.due; }).sort(function(x, y) { return x.due < y.due ? -1 : 1; })[0];
     if(t) lines.push('<span class="badge' + (t.due < utils.today() ? ' danger' : '') + '">Task due ' + utils.formatDateDisplay(t.due) + '</span>');
+    var next = !m && f['Next Contact'];
+    if(next) lines.push('<span title="Worked out by the CRM">Next contact: <b>' + (next === utils.today() ? 'today' : utils.formatDateDisplay(next)) + '</b></span>');
     var counters = active || c.ever ? '<div class="counters-card"><div>Attempted Contacts since last successful: <b class="' + (c.since > CRM.cfg().redSinceSuccess ? 'red' : '') + '">' + c.since + '</b></div><div>Attempted Contacts Ever: <b>' + c.ever + '</b></div></div>' : '';
     return {chips: chips.filter(Boolean).join(' '), html: (lines.length ? '<div class="meta">' + lines.join(' ') + '</div>' : '') + counters};
   }
@@ -106,19 +132,19 @@ window.Render = (function() {
     var out = {chips: '', html: ''};
     if(n.template === 'Sub-Tree') {
       var l = CRM.labelOf(n);
-      if(n.isRoot) out.chips = chip('Root');
+      if(n.isRoot) out.chips = '<span class="chip">' + CRM.households().length + ' households</span>';
       else if(l) out.chips = chip((l.kind === 'branch' ? 'Branch: ' : 'Stage: ') + CRM.labelName(n), 'role');
       else out.chips = chip('Sub-Tree');
       return out;
     }
-    out.chips = '<span class="chip"><span class="swatch" style="background:' + (config.TemplateChipColors[n.template] || '#6b7280') + '"></span>' + utils.esc(n.template) + '</span>';
+    out.chips = chip(n.template);
     if(n.template === 'Note') {
       out.html = '<div class="meta"><span>' + window.CardForms.when(n.at) + '</span>' + (n.kind === 'contact' ? '<span class="badge">Contact: ' + utils.esc(window.CardForms.chName(n.channel).toLowerCase()) + '</span>' : '<span>For information only</span>') + '</div>';
     } else if(n.template === 'Meeting') {
       out.html = '<div class="meta"><span class="badge' + (n.status === 'scheduled' && CRM.meetingEnded(n) ? ' danger">Was it held?' : '">' + utils.esc(n.status)) + '</span></div>';
     } else if(n.template === 'Task') {
       var late = n.due && n.due < utils.today() && n.status !== 'done' && n.status !== 'cancelled';
-      out.html = '<div class="meta"><span class="badge">' + utils.labelStatus(n.status) + '</span>' + (n.due ? '<span class="badge' + (late ? ' danger' : '') + '">Due ' + utils.formatDateDisplay(n.due) + '</span>' : '') + '</div>' + (n.notes ? '<div class="card-text">' + utils.esc(n.notes.slice(0, 120)) + (n.notes.length > 120 ? '…' : '') + '</div>' : '');
+      out.html = '<div class="meta"><span class="badge">' + utils.labelStatus(n.status) + '</span>' + (n.due ? '<span class="badge' + (late ? ' danger' : '') + '">Due ' + utils.formatDateDisplay(n.due) + '</span>' : '') + (n.repeat ? '<span>' + utils.esc((window.CrmConfig.Repeats.find(function(x) { return x[0] === n.repeat; }) || ['', ''])[1]) + '</span>' : '') + '</div>' + (n.notes ? '<div class="card-text">' + utils.esc(n.notes.slice(0, 120)) + (n.notes.length > 120 ? '…' : '') + '</div>' : '');
     }
     return out;
   }
@@ -144,34 +170,36 @@ window.Render = (function() {
       var card = document.createElement('div');
       var household = n.template === 'Household';
       card.className = 'node' + (n.highlight ? ' highlight' : (n.proxyHighlight ? ' proxy-highlight' : '')) +
-        (n.template === 'Sub-Tree' ? ' subtree' : '') + (n.template === 'Task' && n.status === 'done' ? ' task-done' : '');
+        (n.template === 'Sub-Tree' ? ' subtree' + (n.isRoot ? ' root' : depth === 1 ? ' branch' : '') : household ? ' household' : ' small') + (n.collapsed && n.children.length ? ' folded' : '') + (n.template === 'Task' && n.status === 'done' ? ' task-done' : '');
       card.style.left = n.pos.x + 'px';
       card.style.top = n.pos.y + 'px';
       card.dataset.id = n.id;
       card.dataset.template = n.template;
-      card.style.borderColor = utils.shade(n.color, -0.2);
+      card.style.setProperty('--c', lookOf(n));
+      var onDark = n.isRoot || (n.template === 'Sub-Tree' && depth === 1);
 
       // Colour order: dark, moved to a new stage today, Jon's own colour, default
-      if(household && CRM.isDark(n)) card.classList.add('dark-card');
-      else if(household && n.crm.highlightUntil === tdy) card.classList.add('moved-card');
+      if(household && CRM.isDark(n)) { card.classList.add('dark-card'); onDark = true; }
+      else if(household && n.crm.highlightUntil === tdy) { card.classList.add('moved-card'); onDark = false; }
       else if(n.bgColor) {
         card.style.backgroundColor = n.bgColor;
-        card.style.backgroundImage = 'none'; // so it also wins over .task-done's gradient
+        card.style.backgroundImage = 'none';
+        onDark = isDarkColour(n.bgColor);
       }
+      if(onDark) card.classList.add('on-dark');
 
       var show = config.Templates[n.template] && config.Templates[n.template].show;
       var parts = cardParts(n);
       var hidden = n.collapsed && n.children.length ? '<span class="badge" title="Folded">▸ ' + n.children.length + '</span>' : '';
 
-      card.innerHTML = '<div class="title"><div class="card-body">' + (show ? show(n, depth) : '<strong>' + utils.esc(n.title) + '</strong>') + '</div>' + parts.chips + ' ' + hidden + '</div>' + parts.html +
+      var mark = household ? '<span class="avatar">' + utils.esc(initials(n)) + '</span>' : ICON[n.template] ? '<span class="avatar">' + icon(n.template) + '</span>' : '';
+      card.innerHTML = '<div class="title">' + mark + '<div class="card-body">' + (show ? show(n, depth) : '<strong>' + utils.esc(n.title) + '</strong>') + '</div></div>' +
+        '<div class="chips">' + parts.chips + ' ' + hidden + '</div>' + parts.html +
         '<div class="actions">' +
         (household ? '<button class="btn accent" data-act="attempt" type="button">Attempt</button>' : '') +
-        '<button class="btn" data-act="child" type="button">Child</button>' +
-        '<button class="btn" data-act="add" type="button">+Child</button>' +
-        '<button class="btn" data-act="fold" type="button">' + (n.collapsed ? 'Unfold' : 'Fold') + '</button>' +
-        '<button class="btn" data-act="edit" type="button">Edit</button>' +
-        '<button class="btn" data-act="hl" type="button">' + (n.highlight ? 'Unflag' : 'Flag') + '</button>' +
-        (n.isRoot ? '' : '<button class="btn danger" data-act="del" type="button">Delete</button>') + '</div>';
+        tool('add', 'add', 'Add a card here') + tool('edit', 'edit', 'Edit') + tool('fold', n.collapsed ? 'unfold' : 'fold', n.collapsed ? 'Unfold' : 'Fold') +
+        tool('child', 'child', 'Go to the next card inside') + tool('hl', 'hl', n.highlight ? 'Unflag' : 'Flag') +
+        (n.isRoot ? '' : tool('del', 'del', 'Delete')) + '</div>';
       dom.nodeLayer.appendChild(card);
       cardMap.set(n.id, card);
     });
@@ -196,6 +224,7 @@ window.Render = (function() {
   return {
     renderMindMap: renderMindMap,
     drawLinks: drawLinks,
+    redrawLinks: redrawLinks,
     buildList: buildList,
     updateStats: updateStats,
     clearLayers: clearLayers,

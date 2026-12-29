@@ -24,7 +24,7 @@ window.Importer = (function() {
     var rep = {version: String(input.version || 'unknown'), savedAt: savedAt, before: {}, after: {}, notes: [], lists: {}};
     var add = function(l, t) { (rep.lists[l] = rep.lists[l] || []).push(t); };
     var seen = new Set(), moved = [];
-    var acct = {household: 0, note: 0, task: 0, entry: 0, folder: 0};
+    var acct = {household: 0, note: 0, dropped: 0, entry: 0, folder: 0};
 
     function id(n) {
       if(!n.id || seen.has(n.id)) { var o = n.id; n.id = U.uuid(); if(o) add('Cards that shared an ID and were given a new one', n.title || o); }
@@ -79,7 +79,6 @@ window.Importer = (function() {
         touch = field(n, 'Touch Type'); channel = CHANNEL[touch] || '';
         status = field(n, 'Status') === 'Completed' ? 'done' : 'todo';
       }
-      if(old === 'Recurring Contact') { n.notes += (n.notes ? '\n' : '') + '[Recurring contact: ' + (field(n, 'Frequency') || n.freq || 'no frequency') + ']'; }
       var done = status === 'done', at = U.normalizeDate(n.due || '') || savedAt;
       if(done && owner && (channel || touch) && !n.children.length) {
         var extra = leftovers(n, ['Channel','Touch Type','Status']);
@@ -96,12 +95,10 @@ window.Importer = (function() {
         db.attempts.push({id: n.id, hid: owner.id, at: at + 'T12:00', block: 0, channel: channel || null, result: 'unknown', source: 'migration', notes: text});
         return false; // the card becomes a line in the household's history
       }
-      acct.task++;
-      n.template = 'Task';
-      n.status = done ? 'done' : 'open';
-      if(!done && ['inprogress','blocked'].indexOf(status) !== -1) n.fields['Previous status'] = U.labelStatus(status);
-      n.due = U.normalizeDate(n.due || '');
-      return true;
+      // Jon's rule for 15.1: old tasks are left behind. They stay in the old save.
+      acct.dropped++;
+      add('Old tasks left out', n.title + (owner ? ' (' + owner.title + ')' : '') + (done ? ', done' : n.due ? ', due ' + U.formatDateDisplay(U.normalizeDate(n.due)) : ''));
+      return false;
     }
 
     // Returns the cards that should stand in this card's place.
@@ -198,9 +195,9 @@ window.Importer = (function() {
     var bios = 0;
     window.NodeOps.bfs(raw, function(n) { if(n.template === 'Note' && n.title === 'Legacy bio' && n.source === 'migration') bios++; });
     rep.history = {unknown: acct.entry, successes: db.attempts.filter(function(a) { return a.result === 'success'; }).length};
-    rep.bios = bios;
+    rep.bios = bios; rep.dropped = acct.dropped;
     var went = Object.keys(rep.before).filter(function(k) { return k !== 'Root'; }).reduce(function(s, k) { return s + rep.before[k]; }, 0) + (person ? 1 : 0);
-    var came = Object.keys(rep.after).reduce(function(s, k) { return s + rep.after[k]; }, 0) - bios + acct.entry;
+    var came = Object.keys(rep.after).reduce(function(s, k) { return s + rep.after[k]; }, 0) - bios + acct.entry + acct.dropped;
     rep.inCount = went; rep.outCount = came; rep.ok = went === came;
     db.migratedAt = U.today();
     return {map: raw, db: db, report: rep};
@@ -220,7 +217,7 @@ window.Importer = (function() {
     var l = ['Import report', 'Save version: ' + r.version, 'Saved: ' + r.savedAt, '', 'Cards before'];
     Object.keys(r.before).forEach(function(k) { l.push('  ' + k + ': ' + r.before[k]); });
     l.push('', 'Cards after'); Object.keys(r.after).forEach(function(k) { l.push('  ' + k + ': ' + r.after[k]); });
-    l.push('  History lines, result unknown: ' + r.history.unknown, '', 'Check: ' + r.inCount + ' cards in, ' + r.outCount + ' accounted for. ' + (r.ok ? 'OK' : 'DOES NOT MATCH'));
+    l.push('  History lines, result unknown: ' + r.history.unknown, '  Old tasks left out: ' + r.dropped, '', 'Check: ' + r.inCount + ' cards in, ' + r.outCount + ' accounted for. ' + (r.ok ? 'OK' : 'DOES NOT MATCH'));
     r.notes.forEach(function(n) { l.push('', n); });
     Object.keys(r.lists).forEach(function(k) { l.push('', k + ' (' + r.lists[k].length + ')'); r.lists[k].forEach(function(x) { l.push('  ' + x); }); });
     return l.join('\r\n');

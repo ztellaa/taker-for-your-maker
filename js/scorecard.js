@@ -9,12 +9,14 @@ window.Scorecard = (function() {
     return {today: t, week: U.advanceDate(t, -w), quarter: t.slice(0,4) + '-' + String(q * 3 + 1).padStart(2, '0') + '-01', year: t.slice(0,4) + '-01-01', q: q};
   }
   function measure(from) {
-    var hs = CRM.households(), byId = {}, m = {attempts: 0, successes: 0, leads: 0, sources: {}, reads: 0, discoveries: 0, meetings: 0, clients: 0, fees: 0, aum: 0, noAum: 0};
+    var hs = CRM.households(), byId = {}, m = {attempts: 0, successes: 0, leads: 0, sources: {}, reads: 0, discoveries: 0, meetings: 0, goalDays: 0, clients: 0, fees: 0, aum: 0, noAum: 0};
     hs.forEach(function(h) { byId[h.id] = h; });
+    var perDay = {}, min = CRM.cfg().dailyMin;
     state.db.attempts.forEach(function(a) {
       if(a.at.slice(0,10) < from || a.source === 'migration' || a.source === 'meeting') return;
-      m.attempts++; if(a.result === 'success') m.successes++;
+      m.attempts++; var d = a.at.slice(0,10); perDay[d] = (perDay[d] || 0) + 1; if(a.result === 'success') m.successes++;
     });
+    m.goalDays = Object.keys(perDay).filter(function(d) { return perDay[d] >= min; }).length;
     hs.forEach(function(h) {
       if(CRM.place(h).character === 'prospect' && !h.crm.migrated && h.crm.createdAt >= from) {
         m.leads++; var s = h.crm.leadSource || ''; m.sources[s] = (m.sources[s] || 0) + 1;
@@ -43,7 +45,7 @@ window.Scorecard = (function() {
     function row(label, fn) { return '<tr><td>' + label + '</td>' + cols.map(function(c) { return '<td>' + fn(c.m) + '</td>'; }).join('') + '</tr>'; }
     var y = cols[3].m, tg = (C.Targets[+p.today.slice(0,4)] || [])[p.q];
     var html = '<h2>Scorecard</h2><table class="score"><tr><th></th>' + cols.map(function(c) { return '<th>' + c.name + '</th>'; }).join('') + '</tr>' +
-      row('Attempts', function(m) { return m.attempts; }) + row('Reached', function(m) { return m.successes; }) + row('Success rate', function(m) { return pct(m.successes, m.attempts); }) +
+      row('Attempts', function(m) { return m.attempts; }) + row('Days with ' + CRM.cfg().dailyMin + ' or more', function(m) { return m.goalDays; }) + row('Reached', function(m) { return m.successes; }) + row('Success rate', function(m) { return pct(m.successes, m.attempts); }) +
       row('New leads', function(m) { return m.leads; }) + row('Reads (entered Discovery)', function(m) { return m.reads; }) + row('Discovery meetings held', function(m) { return m.discoveries; }) + row('All meetings held', function(m) { return m.meetings; }) +
       row('New clients', function(m) { return m.clients; }) + row('New annual fees, estimated', function(m) { return money(m.fees); }) + row('New client AUM', function(m) { return money(m.aum); }) + '</table>';
     if(y.noAum) html += '<p class="muted">' + y.noAum + ' new client' + (y.noAum > 1 ? 's have' : ' has') + ' no AUM entered, so fees are understated.</p>';

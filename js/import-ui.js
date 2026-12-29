@@ -13,7 +13,7 @@ window.ImportUI = (function() {
       '<div class="callout ' + (p.ok ? 'good' : 'bad') + '">' + (p.ok ? 'Every card is accounted for: ' + p.inCount + ' in, ' + p.outCount + ' out.' : 'The counts do not match: ' + p.inCount + ' in, ' + p.outCount + ' out. Please don\'t migrate. Send Claude the downloaded report.') + '</div>' +
       '<p class="muted">Version ' + esc(p.version) + ', saved ' + U.formatDateDisplay(p.savedAt) + '</p>' +
       '<div class="grid2 report"><div><h4>Cards in the old save</h4>' + table(p.before) + '</div><div><h4>Cards after</h4>' + table(p.after) +
-      '<p class="muted">' + [p.history.unknown ? p.history.unknown + ' logged touches kept as history lines, result unknown' : '', p.history.successes ? p.history.successes + ' successful touches kept as contact notes' : '', p.bios ? p.bios + ' of the notes hold the old contact notes ("Legacy bio")' : '', weekly ? Object.keys(weekly).length + ' weeks of Analytics numbers kept in the save' : ''].filter(Boolean).join('.<br>') + '</p></div></div>' +
+      '<p class="muted">' + [p.history.unknown ? p.history.unknown + ' logged touches kept as history lines, result unknown' : '', p.history.successes ? p.history.successes + ' successful touches kept as contact notes' : '', p.dropped ? p.dropped + ' old tasks left out. They stay in the old save' : '', p.bios ? p.bios + ' of the notes hold the old contact notes ("Legacy bio")' : '', weekly ? Object.keys(weekly).length + ' weeks of Analytics numbers kept in the save' : ''].filter(Boolean).join('.<br>') + '</p></div></div>' +
       p.notes.map(function(n) { return '<p>' + esc(n) + '</p>'; }).join('') +
       '<h4>To look at</h4>' + (Object.keys(p.lists).map(function(k) { return '<details class="bio"><summary>' + esc(k) + ' (' + p.lists[k].length + ')</summary>' + p.lists[k].map(function(x) { return '<div class="bio-line">' + esc(x) + '</div>'; }).join('') + '</details>'; }).join('') || '<p class="muted">Nothing.</p>') +
       (state.pristine ? '' : '<p>Migrating replaces what is open now (' + S.countHouseholds(state.map) + ' households), after a permanent backup.</p>') +
@@ -34,6 +34,7 @@ window.ImportUI = (function() {
     r.db.legacyWeekly = weekly;
     r.db.imports.push({at: window.CRM.stamp(), file: name, report: r.report});
     S.applyV15({map: r.map, db: r.db, mapBgColor: data.mapBgColor || null, savedAt: Date.now()});
+    window.CRM.seedProjects(); S.markDirty(); S.refreshAll();
     window.Popup.close();
     await S.settled();
     window.TouchTracker.showToast('Migrated ' + S.countHouseholds(state.map) + ' households.');

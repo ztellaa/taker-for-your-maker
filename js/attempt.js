@@ -7,7 +7,7 @@ window.Attempt = (function() {
     var a = CRM.advice(h), m = CRM.missing(h), ps = CRM.people(h), n = CRM.counts(h), last = CRM.notesOf(h)[0];
     target = {h: h.id};
     var lines = ps.map(function(p) {
-      return '<div><b>' + esc((p.first + ' ' + p.last).trim() || CRM.displayName(h)) + '</b> ' + [p.cell, p.phone].filter(Boolean).map(esc).join(' · ') + (p.email ? ' <a href="mailto:' + esc(p.email) + '">' + esc(p.email) + '</a>' : '') + (/^https?:\/\//i.test(p.linkedin || '') ? ' <a href="' + esc(p.linkedin) + '" target="_blank" rel="noopener">LinkedIn</a>' : '') + '</div>';
+      return '<div><b>' + esc((p.first + ' ' + p.last).trim() || CRM.displayName(h)) + '</b> ' + [p.cell, p.phone].filter(Boolean).map(function(x) { return U.phoneLink(x); }).join(' · ') + ' ' + U.emailLink(p.email) + (/^https?:\/\//i.test(p.linkedin || '') ? ' <a href="' + esc(p.linkedin) + '" target="_blank" rel="noopener">LinkedIn</a>' : '') + '</div>';
     }).join('');
     var miss = m.map(function(x) { return '<input data-miss="' + x + '" placeholder="' + ({phone: 'Phone number', email: 'Email', AUM: 'AUM'}[x]) + '">'; }).join('');
     draw(CRM.displayName(h), '<div class="goal">' + esc(a.goal) + '</div>' + lines + '<div class="muted">' + esc(CRM.stageName(CRM.stageKey(h))) + ' · ' + n.since + ' since last successful · ' + n.ever + ' ever</div>' +
@@ -17,13 +17,14 @@ window.Attempt = (function() {
   function openClient(c) {
     if(!c) return;
     target = {c: CRM.clientKey(c)};
-    draw(c.name, '<div class="goal">Warm-up call</div><div>' + [c.phone, c.email].filter(Boolean).map(esc).join(' · ') + '</div><div class="muted">Segment ' + esc(c.segment) + (c.reviewTouch ? ' · last review ' + U.formatDateDisplay(c.reviewTouch) : '') + '</div>', 'phone', false);
+    draw(c.name, '<div class="goal">Warm-up call</div><div>' + [U.phoneLink(c.phone), U.emailLink(c.email)].filter(Boolean).join(' · ') + '</div><div class="muted">Segment ' + esc(c.segment) + (c.reviewTouch ? ' · last review ' + U.formatDateDisplay(c.reviewTouch) : '') + '</div>', 'phone', false);
   }
   function draw(title, info, channel, prospect) {
     box.innerHTML = '<div class="aw-head"><b>' + esc(title) + '</b><button class="btn small" type="button" data-a="close" aria-label="Close">×</button></div>' + info +
       '<div class="radios">' + C.Channels.map(function(c) { return '<label><input type="radio" name="aw_ch" value="' + c[0] + '"' + (c[0] === channel ? ' checked' : '') + '> ' + c[1] + '</label>'; }).join('') + '</div>' +
       '<textarea id="aw_notes" rows="4" placeholder="Notes"></textarea>' +
       (prospect ? '<label class="check"><input type="checkbox" id="aw_meet"> Reached: add the next meeting</label>' : '') +
+      (target.h ? '<button class="btn small" type="button" data-a="gaps">Gaps (' + CRM.gapsOf(CRM.byId(target.h)).length + ')</button>' : '') +
       '<div class="aw-actions"><button class="btn" type="button" data-a="missed">Missed</button><button class="btn success" type="button" data-a="success">Success</button></div>';
     box.hidden = false;
   }
@@ -63,7 +64,11 @@ window.Attempt = (function() {
 
   // ---------- goals ----------
   function celebrate() {
-    var n = CRM.countsToday(), day = CRM.dayRecord(), goals = CRM.cfg().goals;
+    var n = CRM.countsToday(), day = CRM.dayRecord(), goals = CRM.cfg().goals, min = CRM.cfg().dailyMin;
+    if(min && n >= min && !day.met) {
+      day.met = true; window.Storage.markDirty();
+      window.TouchTracker.showToast(n + ' attempts. That\'s your goal of ' + min + ' for today.');
+    }
     var hit = goals.filter(function(g) { return n >= g && day.goals.indexOf(g) === -1; });
     if(!hit.length) return;
     day.goals = day.goals.concat(hit);
@@ -99,7 +104,7 @@ window.Attempt = (function() {
     var c = document.createElement('canvas'), x = c.getContext('2d'), W = c.width = innerWidth, H = c.height = innerHeight;
     c.className = 'fireworks'; document.body.appendChild(c);
     var label = document.createElement('div'); label.className = 'goal-banner level' + level;
-    label.textContent = n + ' attempts' + ['', '. Good start!', '. Halfway there!', '. That\'s a full day!', '. Incredible!'][level];
+    label.textContent = n + ' attempts' + ['', '. Good start!', '. Halfway there!', '. Nearly there!', '. Incredible!'][level];
     document.body.appendChild(label);
     var life = 1800 + level * 1300, start = performance.now(), parts = [], next = 0, still = matchMedia('(prefers-reduced-motion: reduce)').matches;
     var gap = 700 / (level * 0.9), size = 30 + level * 25, colors = ['#fedf01', '#ffffff', '#38bdf8', '#34d399', '#f87171', '#a78bfa', '#fbbf24'];
@@ -123,6 +128,7 @@ window.Attempt = (function() {
     box.addEventListener('click', function(e) {
       var a = e.target.dataset && e.target.dataset.a;
       if(a === 'close') close();
+      if(a === 'gaps') window.CardForms.openGaps(CRM.byId(target.h)); // what is typed here stays
       if(a === 'missed') finish(false);
       if(a === 'success') finish(true);
     });

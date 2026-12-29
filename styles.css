@@ -193,17 +193,9 @@
     height:100%;
     overflow:hidden;
     touch-action: pan-x pan-y;
-    background-color: #f7f0db;
-    background-image:
-      /* Subtle ripple effect */
-      radial-gradient(ellipse at 20% 30%, rgba(0,49,104,.04) 0%, transparent 40%),
-      radial-gradient(ellipse at 80% 70%, rgba(0,49,104,.03) 0%, transparent 35%),
-      radial-gradient(ellipse at 50% 50%, rgba(0,49,104,.02) 0%, transparent 60%),
-      /* Light checkerboard pattern */
-      linear-gradient(45deg, rgba(0,0,0,.018) 25%, transparent 25%, transparent 75%, rgba(0,0,0,.018) 75%),
-      linear-gradient(45deg, rgba(0,0,0,.018) 25%, transparent 25%, transparent 75%, rgba(0,0,0,.018) 75%);
-    background-size: 100% 100%, 100% 100%, 100% 100%, 20px 20px, 20px 20px;
-    background-position: 0 0, 0 0, 0 0, 0 0, 10px 10px;
+    background-color: #eaf0f7;
+    background-image: radial-gradient(circle, rgba(0,49,104,.17) 1.1px, transparent 1.5px);
+    background-size: 26px 26px;
   }
   
   .stage{
@@ -219,38 +211,6 @@
     inset:0;
     overflow:visible;
     pointer-events:none;
-  }
-  
-  .node{
-    position:absolute;
-    width:var(--node-w);
-    background:var(--panel);
-    border:2px solid var(--border);
-    border-radius:12px;
-    padding:var(--node-pad);
-    box-shadow:0 4px 12px rgba(0,0,0,.3);
-    user-select:none;
-    touch-action:none;
-    transition: box-shadow .2s ease;
-  }
-  
-  .node:hover{
-    box-shadow:0 6px 20px rgba(0,0,0,.4);
-  }
-  
-  .node.dragging{
-    opacity:.9;
-    box-shadow:0 12px 32px rgba(0,0,0,.5);
-  }
-  
-  .node .title{
-    display:flex;
-    align-items:center;
-    gap:8px;
-    font-weight:600;
-    font-size:15px;
-    margin-bottom:6px;
-    flex-wrap:wrap;
   }
   
   .chip{
@@ -313,15 +273,6 @@
     border-color:rgba(239,68,68,.3);
   }
   
-  .meta{
-    color:var(--muted);
-    font-size:13px;
-    display:flex;
-    gap:8px;
-    flex-wrap:wrap;
-    margin:4px 0;
-  }
-  
   .kv{
     font-size:13px;
     color:#d2d7e2;
@@ -332,33 +283,6 @@
   
   .kv > div{
     margin:2px 0;
-  }
-  
-  .node .actions{
-    margin-top:10px;
-    display:flex;
-    gap:6px;
-    flex-wrap:wrap;
-  }
-  
-  .node .actions .btn{
-    padding:6px 10px;
-    font-size:12px;
-    border-radius:6px;
-  }
-  
-  .node.highlight{
-    animation:pulse 1.5s ease-in-out infinite;
-    box-shadow:0 0 0 2px var(--warning), 0 8px 24px rgba(245,158,11,.2);
-    border-color:var(--warning);
-  }
-  
-  .node.proxy-highlight{
-    box-shadow:0 0 0 2px rgba(245,158,11,.3), 0 0 0 6px rgba(245,158,11,.05);
-  }
-  
-  .node.subtree .title{
-    font-weight:700;
   }
   
   @keyframes pulse{
@@ -914,27 +838,6 @@
     20%, 40%, 60%, 80% { transform: translateX(4px); }
   }
 
-  .node.shake {
-    animation: shake 0.4s cubic-bezier(0.36, 0.07, 0.19, 0.97);
-  }
-
-/* Pulsing glow for drop target */
-  @keyframes pulseGlow {
-    0%, 100% {
-      box-shadow: 0 0 8px 2px rgba(255, 255, 255, 0.6),
-                  0 0 16px 4px rgba(255, 255, 255, 0.4);
-    }
-    50% {
-      box-shadow: 0 0 16px 4px rgba(255, 255, 255, 0.9),
-                  0 0 32px 8px rgba(255, 255, 255, 0.6);
-    }
-  }
-
-  .node.drop-target {
-    border: 3px solid white !important;
-    animation: pulseGlow 1.2s ease-in-out infinite;
-  }
-
   /* Shift/ctrl-drag marquee-select rectangle - screen-space (fixed), so it
      tracks the raw mouse position regardless of canvas zoom/pan */
   .marquee-select {
@@ -943,17 +846,6 @@
     background: rgba(0, 93, 170, .15);
     pointer-events: none;
     z-index: 1500;
-  }
-
-  /* Task completed styling - background is not !important so a custom
-     card Background Color (inline, set by render.js) can still win */
-  .node.task-done {
-    background: linear-gradient(135deg, #1a3d1a, #0f2d0f);
-    border-color: #2d5a2d !important;
-  }
-
-  .node.task-done:hover {
-    border-color: #4CAF50 !important;
   }
 
   /* Disabled channel radio buttons */
@@ -965,75 +857,6 @@
   .touch-check:has(input:disabled):hover {
     border-color: var(--border);
     background: transparent;
-  }
-
-  /* v13.0.6: Meta card styles */
-  .meta-card {
-    position: absolute;
-    border-radius: 16px;
-    border: 2px dashed var(--border);
-    opacity: 0.6;
-    z-index: 0;  /* Behind regular nodes */
-    transition: all 0.2s ease;
-    cursor: pointer;
-  }
-
-  .meta-card:hover {
-    opacity: 0.8;
-    border-style: solid;
-  }
-
-  .meta-card.selected {
-    opacity: 0.9;
-    border: 2px solid var(--rbc-light-blue);
-    box-shadow: 0 0 0 3px rgba(0, 93, 170, 0.2);
-  }
-
-  .meta-card.collapsed {
-    opacity: 0.4;
-    border-style: dotted;
-  }
-
-  .meta-card.collapsed:hover {
-    opacity: 0.6;
-  }
-
-  /* Drag hover effect - glow when card is being dragged over */
-  .meta-card.drag-hover {
-    opacity: 0.9;
-    border-style: solid;
-    box-shadow: 0 0 20px 8px currentColor;
-    animation: metaPulse 1s ease-in-out infinite;
-  }
-
-  @keyframes metaPulse {
-    0%, 100% { opacity: 0.8; }
-    50% { opacity: 1; }
-  }
-
-  .meta-card-title {
-    position: absolute;
-    top: -24px;
-    left: 0;
-    font-size: 14px;
-    font-weight: 600;
-    color: var(--muted);
-    white-space: nowrap;
-    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
-  }
-
-  .meta-card.selected .meta-card-title {
-    color: var(--rbc-light-blue);
-  }
-
-  .meta-card.collapsed .meta-card-title {
-    color: var(--muted);
-    font-style: italic;
-  }
-
-  /* Ensure regular nodes are above Meta cards */
-  .node {
-    z-index: 1;
   }
 
   /* ---------- Version 15 ---------- */
@@ -1049,21 +872,14 @@
   #listView{ overflow:auto; }
   .list-toolbar .toggle{ flex-wrap:wrap; }
 
-  .node a:not(.chip){ color:#6db8ff; text-decoration:none; }
   .card-body{ width:100%; overflow-wrap:anywhere; }
-  .contact-info, .card-text{ margin-top:6px; font-size:13px; font-weight:400; color:#d2d7e2; white-space:pre-line; }
-  .counters-card{ font-size:12px; color:#d2d7e2; margin-top:6px; }
   .red, .counters .red{ color:#ff6b6b; }
   .green{ color:var(--accent-2); }
   .chip.role{ background:rgba(0,115,204,.25); border-color:#0073cc; }
   .chip.late{ background:rgba(239,68,68,.18); border-color:#b33; color:#ffb4b4; }
-  .chip.aum, .aum-line{ color:var(--accent-2); }
+  .chip.aum{ color:var(--accent-2); }
   .chip.client{ background:rgba(139,92,246,.25); border-color:#8b5cf6; }
   .chip.nextchip{ background:#fedf01; color:#111; border-color:#fedf01; }
-  .aum-line{ margin-top:8px; font-size:13px; font-weight:600; }
-  .aum-line.won{ color:#7cc4ff; }
-  .node.dark-card{ background:#3d0508; }
-  .node.moved-card{ background:linear-gradient(135deg,#6b5500,#463800); }
 
   .block-head{ display:flex; align-items:baseline; gap:12px; margin-top:12px; }
   .block-head h3{ margin:0; font-size:16px; }
@@ -1124,3 +940,102 @@
   header{ padding:8px 16px; }
   .toolbar .btn, .toolbar select, .toolbar input{ padding:6px 10px; font-size:13px; }
   .kv-line input{ background:var(--panel-2); color:var(--text); border:1px solid var(--border); border-radius:8px; padding:8px 10px; font-size:14px; min-width:0; }
+
+  /* ---------- Version 15.1 ---------- */
+  .meta{ color:var(--muted); font-size:13px; display:flex; gap:4px 10px; flex-wrap:wrap; margin:4px 0; }
+
+  /* Cards on the map. --c is the colour of the branch, or the one Jon picked. */
+  .node{
+    --card:#fff; --ink:#16233a; --soft:#56657c; --line:rgba(22,35,58,.13); --link:#005daa; --wash:color-mix(in srgb, var(--c) 9%, white);
+    position:absolute; z-index:1; width:var(--node-w); padding:13px 14px 12px; border:1px solid var(--line); border-radius:16px;
+    background:var(--card); color:var(--ink); box-shadow:0 1px 2px rgba(16,36,66,.08), 0 6px 18px rgba(16,36,66,.09);
+    user-select:none; touch-action:none; transition:box-shadow .18s ease, transform .18s ease;
+  }
+  .node.on-dark{ --card:var(--c); --ink:#fff; --soft:rgba(255,255,255,.8); --line:rgba(255,255,255,.24); --link:#cfe6ff; --wash:rgba(255,255,255,.16); }
+  .node:hover{ z-index:20; box-shadow:0 2px 4px rgba(16,36,66,.1), 0 14px 32px rgba(16,36,66,.18); }
+  .node.selected{ z-index:21; }
+  .node .title{ display:flex; align-items:flex-start; gap:10px; font-size:15px; font-weight:600; line-height:1.3; }
+  .node .avatar{ flex:none; display:grid; place-items:center; width:34px; height:34px; border-radius:50%; background:var(--c); color:#fff; font-size:13px; font-weight:700; letter-spacing:.3px; }
+  .node.on-dark .avatar{ background:rgba(255,255,255,.2); }
+  .node svg{ width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+  .node.small{ border-radius:12px; box-shadow:0 1px 2px rgba(16,36,66,.08), 0 3px 8px rgba(16,36,66,.06); }
+  .node.small .avatar{ width:26px; height:26px; border-radius:8px; background:var(--wash); color:color-mix(in srgb, var(--c) 72%, black); }
+  .node.small.on-dark .avatar{ color:#fff; }
+  .node a:not(.chip){ color:var(--link); text-decoration:none; }
+  .node a:not(.chip):hover{ text-decoration:underline; }
+  .node .contact-info, .node .card-text{ margin-top:4px; font-size:13px; font-weight:400; color:var(--soft); white-space:pre-line; }
+  .node .muted, .node .meta{ color:var(--soft); }
+  .node .meta b{ color:var(--ink); }
+  .node .chips{ display:flex; flex-wrap:wrap; gap:5px; margin-top:9px; }
+  .node .chip{ border:0; background:var(--wash); color:var(--soft); font-weight:600; }
+  .node .chip.role{ color:color-mix(in srgb, var(--c) 82%, black); }
+  .node.on-dark .chip, .node.on-dark .chip.role{ color:#fff; }
+  .node .chip.late{ background:#fde2e1; color:#a11616; }
+  .node .badge{ background:#d9f5e8; color:#0a6243; border:0; height:auto; min-height:20px; padding:2px 8px; border-radius:10px; justify-content:flex-start; line-height:1.35; }
+  .node .badge.danger{ background:#fde2e1; color:#a11616; }
+  .node .counters-card{ margin-top:8px; padding-top:8px; border-top:1px solid var(--line); font-size:12px; line-height:1.55; color:var(--soft); }
+  .node .counters-card b{ color:var(--ink); }
+  .node .counters-card b.red{ color:#d11a1a; }
+  .node.on-dark .counters-card b.red{ color:#ffb3b3; }
+  .node .gap{ color:var(--ink); }
+
+  /* Trees: the root and branches are solid, the stages inside them are tinted */
+  .node.subtree{ border-radius:20px; background:linear-gradient(150deg, color-mix(in srgb, var(--c) 13%, white), color-mix(in srgb, var(--c) 6%, white)); border-color:color-mix(in srgb, var(--c) 28%, white); }
+  .node.subtree strong{ letter-spacing:-.2px; }
+  .node.subtree.branch{ background:linear-gradient(150deg, var(--c), color-mix(in srgb, var(--c) 78%, black)); border-color:transparent; }
+  .node.subtree.root{ --c:#003168; background:linear-gradient(150deg, #0a4c93, #00254f); border-color:transparent; border-bottom:4px solid #fedf01; }
+  .aum-line{ margin-top:7px; font-size:13px; font-weight:600; color:#0a6243; }
+  .aum-line.won{ color:var(--link); }
+  .node.on-dark .aum-line{ color:#fff; }
+
+  /* A folded card looks like the top of a stack */
+  .node.folded{ box-shadow:0 6px 0 -3px var(--card), 0 6px 0 -2px color-mix(in srgb, var(--c) 45%, white), 0 12px 0 -6px var(--card), 0 12px 0 -5px color-mix(in srgb, var(--c) 30%, white), 0 16px 26px rgba(16,36,66,.14); }
+
+  .node.dark-card{ background:#7a1015; border-color:transparent; }
+  .node.moved-card{ background:#ffe9a3; border-color:#e0b100; }
+  .node.task-done{ opacity:.62; } .node.task-done strong{ text-decoration:line-through; }
+  .node.highlight{ border-color:var(--warning); animation:pulse 1.5s ease-in-out infinite; }
+  .node.proxy-highlight{ border-color:var(--warning); }
+  .node.shake{ animation:shake .4s cubic-bezier(.36,.07,.19,.97); }
+
+  /* Buttons float at the lower edge while the card is under the mouse or selected */
+  .node .actions{ position:absolute; left:50%; bottom:-19px; transform:translate(-50%,5px); display:flex; gap:2px; padding:4px; border-radius:999px; background:#13233b; box-shadow:0 6px 18px rgba(16,36,66,.32); opacity:0; pointer-events:none; transition:opacity .14s ease, transform .14s ease; }
+  .node:hover .actions, .node.selected .actions, .node:focus-within .actions{ opacity:1; pointer-events:auto; transform:translate(-50%,0); }
+  .node .actions .btn{ display:grid; place-items:center; min-width:28px; height:28px; padding:0 6px; border:0; border-radius:999px; background:none; color:#dbe6f5; font-size:12px; }
+  .node .actions .btn:hover{ background:rgba(255,255,255,.17); color:#fff; transform:none; box-shadow:none; }
+  .node .actions .btn.accent{ padding:0 12px; background:#fedf01; color:#13233b; font-weight:700; }
+  .node .actions .btn.accent:hover{ background:#fff0a0; color:#13233b; }
+
+  /* A lifted card tilts over the map. The card it would join lights up. */
+  .node.dragging{ z-index:60; transform:rotate(-1.3deg) scale(1.025); opacity:.93; cursor:grabbing; box-shadow:0 26px 52px rgba(16,36,66,.32); }
+  .node.dragging .actions{ display:none; }
+  .node.drop-target, .node.drop-no{ z-index:30; --ring:#fedf01; box-shadow:0 0 0 4px var(--ring), 0 0 0 11px color-mix(in srgb, var(--ring) 32%, transparent), 0 14px 32px rgba(16,36,66,.2); }
+  .node.drop-no{ --ring:#e5484d; }
+  .node.drop-target::after, .node.drop-no::after{ content:'Drop to move here'; position:absolute; left:50%; top:-34px; transform:translateX(-50%); padding:3px 12px; border-radius:999px; background:#fedf01; color:#13233b; font-size:12px; font-weight:700; white-space:nowrap; }
+  .node.drop-no::after{ content:'Can\2019t go here'; background:#e5484d; color:#fff; }
+  .marquee-select{ border:1.5px solid #1a73ff; border-radius:6px; background:rgba(26,115,255,.12); }
+
+  .selection-bar{ position:absolute; left:50%; bottom:46px; transform:translateX(-50%); z-index:5; display:flex; align-items:center; gap:12px; padding:9px 16px; border-radius:999px; background:#13233b; color:#fff; box-shadow:0 10px 30px rgba(16,36,66,.35); font-size:14px; white-space:nowrap; }
+  .selection-bar[hidden]{ display:none; }
+  .selection-bar select{ max-width:240px; }
+
+  /* Tasks view */
+  .show-limit{ display:inline-flex; align-items:center; gap:8px; margin-left:auto; }
+  .reach{ display:flex; flex-wrap:wrap; gap:2px 18px; font-size:14px; margin:3px 0; }
+  .row a{ color:#6db8ff; text-decoration:none; } .row a:hover{ text-decoration:underline; }
+  .row.soon{ background:transparent; }
+
+  /* Complications window and Outlook import */
+  .tool-window{ right:auto; left:20px; top:auto; width:min(460px,calc(100vw - 40px)); }
+  .btn.tool{ text-align:left; display:flex; flex-direction:column; gap:2px; padding:12px; }
+  .tool-window h4{ margin:8px 0 0; }
+  .dup{ border:1px solid var(--border); border-radius:10px; padding:10px; }
+  .dup-card{ display:flex; gap:10px; align-items:flex-start; padding:6px 0; }
+  .dup-card .crumbs{ color:var(--muted); font-size:12px; }
+  .dup-actions{ display:flex; justify-content:flex-end; gap:8px; }
+  .import-row{ grid-template-columns:auto 1fr auto; margin-bottom:8px; }
+  .import-row .right{ flex-wrap:wrap; justify-content:flex-end; max-width:320px; }
+  .import-row select{ max-width:300px; }
+  .warn{ color:#ffd479; }
+  input[readonly]{ opacity:.7; }
+  @media (prefers-reduced-motion:reduce){ .node, .node .actions{ transition:none; } .node.dragging{ transform:none; } }

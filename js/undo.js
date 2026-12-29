@@ -66,6 +66,7 @@ window.UndoManager = (function() {
     window.Render.renderMindMap();
     window.Render.buildList();
 
+    if(window.Complications) window.Complications.draw();
     updateUndoIndicator();
 
     isUndoing = false;
@@ -96,6 +97,7 @@ window.UndoManager = (function() {
     window.Render.renderMindMap();
     window.Render.buildList();
 
+    if(window.Complications) window.Complications.draw();
     updateUndoIndicator();
 
     isUndoing = false;

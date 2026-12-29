@@ -6,7 +6,7 @@ window.CRM = (function() {
 
   // ---------- basics ----------
   function emptyDb() {
-    return {id: U.uuid(), config: {}, attempts: [], stageLog: [], clients: null, days: {}, imports: [], legacyWeekly: null, migratedAt: null};
+    return {id: U.uuid(), config: {}, attempts: [], stageLog: [], clients: null, days: {}, imports: [], legacyWeekly: null, migratedAt: null, projectsSeeded: false, v151: true, notDuplicates: [], outlook: null};
   }
   function cfg() { return Object.assign({}, C.Defaults, state.db.config); }
   function stageDef(k) { return C.Stages.find(function(s) { return s.key === k; }) || null; }
@@ -127,6 +127,60 @@ window.CRM = (function() {
   function hasLabelInside(n) {
     return (n.children || []).some(function(c) { return labelOf(c) || hasLabelInside(c); });
   }
+  function isProject(n) { return placeUnder(parentOf(n)).character === 'project'; }
+  function projectTasks() {
+    var out = [];
+    window.NodeOps.bfs(state.map, function(n) { if(n.template === 'Task' && isProject(n)) out.push(n); });
+    return out.sort(function(a, b) { return (a.due || '9') < (b.due || '9') ? -1 : 1; });
+  }
+  // The Projects tree and its first repeating tasks, once per CRM
+  function seedProjects() {
+    var tree = ensureTree('branch:projects');
+    if(state.db.projectsSeeded) return;
+    state.db.projectsSeeded = true;
+    C.StarterProjects.forEach(function(p) {
+      var t = window.NodeOps.newNode(p.title, 'Task', tree), d = today();
+      while(new Date(d + 'T00:00:00Z').getUTCDay() !== p.weekday) d = U.advanceDate(d, 1);
+      t.repeat = p.repeat; t.due = d; t.repeatDay = +d.slice(8,10);
+      tree.children.push(t);
+    });
+    invalidate();
+  }
+  // Done, or for a repeating task: on to its next date
+  function completeTask(t) {
+    if(!t.repeat) { t.status = 'done'; t.doneAt = stamp(); return; }
+    var d = t.due || today();
+    t.doneLog = (t.doneLog || []).concat(stamp()).slice(-60);
+    do {
+      d = addPeriod(d, t.repeat);
+      if(/[MY]$/.test(t.repeat) && t.repeatDay) { // back to the 31st after a short month
+        var last = new Date(Date.UTC(+d.slice(0,4), +d.slice(5,7), 0)).getUTCDate();
+        d = d.slice(0,8) + String(Math.min(t.repeatDay, last)).padStart(2, '0');
+      }
+    } while(d <= today());
+    t.due = t.repeat === 'P1D' ? workdayFrom(d) : d;
+    t.status = 'open';
+  }
+  // Version 15.1 starts with a clean task list. Anything filed under a task moves up to its place.
+  function upgrade151() {
+    var gone = 0;
+    (function walk(n) {
+      var out = [];
+      n.children.forEach(function(c) { walk(c); if(c.template === 'Task') { gone++; out = out.concat(c.children); } else out.push(c); });
+      n.children = out;
+    })(state.map);
+    invalidate();
+    households().forEach(function(h) { // a date Jon typed himself holds calls until then
+      var d = val(h, 'Next Contact'), o = ensure(h).override;
+      if(/^\d{4}-\d\d-\d\d$/.test(d) && d > today() && !o.pausedUntil) o.pausedUntil = d;
+    });
+    if(state.db.config.warmupPerDay === 3) delete state.db.config.warmupPerDay; // the default went from 3 to 5
+    seedProjects();
+    state.db.v151 = true;
+    state.db.tasksCleared = gone;
+    return gone;
+  }
+
   // Top-level trees with no role yet, and how many households wait inside each.
   function unlabelled() {
     var rows = new Map();
@@ -178,12 +232,15 @@ window.CRM = (function() {
     if(d.under) return stageDef(d.under).name + ' › ' + d.name;
     return d.branch === 'coi' ? 'COI › ' + d.name : d.name;
   }
-  function moveTo(h, label) {
-    var target = ensureTree(label), p = parentOf(h);
+  function moveTo(h, label) { reparent(h, ensureTree(label)); }
+  // Move a card, with everything under it, to a neat free place under another
+  function reparent(h, target) {
+    var p = parentOf(h);
     if(p === target) return;
     p.children = p.children.filter(function(c) { return c !== h; });
-    var pos = window.NodeOps.nextChildPos(target), dx = pos.x - h.pos.x, dy = pos.y - h.pos.y;
+    var pos = window.NodeOps.nextChildPos(target, h), dx = pos.x - h.pos.x, dy = pos.y - h.pos.y;
     window.NodeOps.bfs(h, function(n) { if(n.pos) { n.pos.x += dx; n.pos.y += dy; } });
+    h.anchored = true; // it moves with its tree, like a card placed by Arrange
     target.children.push(h);
     invalidate();
   }
@@ -203,6 +260,11 @@ window.CRM = (function() {
   function meetingEnded(m) { var n = U.calgaryNow(); return (m.end || m.start || '') <= n.date + 'T' + n.time; }
   function meetings(h) { return kids(h, 'Meeting').sort(function(a, b) { return (a.start || '') < (b.start || '') ? -1 : 1; }); }
   function openMeeting(h) { return meetings(h).find(function(m) { return m.status === 'scheduled'; }) || null; }
+  function cancelMeeting(m) {
+    m.status = 'cancelled'; invalidate();
+    var h = window.NodeOps.findParentContact(m.id);
+    if(h && place(h).character === 'prospect') restartNow(h);
+  }
   function dueTasks(h) { return kids(h, 'Task').filter(function(t) { return t.status !== 'done' && t.status !== 'cancelled' && t.due && t.due <= today(); }); }
 
   // ---------- counters, all worked out from the log ----------
@@ -387,13 +449,34 @@ window.CRM = (function() {
       }
       if(sync(h)) changed = true;
     });
-    if(!isWorkday(t)) return changed;
-    var day = dayRecord(), cf = cfg(), p = plan(), room = cf.dailyCap - p.used - p.planned;
+    if(isWorkday(t) && startNew(t)) changed = true;
+    var queue = households().filter(function(h) { return why(h) === 'new'; }).sort(order);
+    households().forEach(function(h) {
+      var d = nextContact(h, queue);
+      if(val(h, 'Next Contact') !== d) { h.fields['Next Contact'] = d; changed = true; }
+    });
+    return changed;
+  }
+  // When the CRM expects the next contact: the booked meeting, else the call plan.
+  // Households waiting to start get an estimate from their place in the queue.
+  function nextContact(h, queue) {
+    var w = why(h), t = today(), next = h.crm.cad && h.crm.cad.next;
+    if(w === 'meeting') return openMeeting(h).start.slice(0,10);
+    if(w === 'paused') return workdayFrom(next && next > h.crm.override.pausedUntil ? next : h.crm.override.pausedUntil);
+    if(w === 'rest') return next;
+    if(w === 'due') return workdayFrom(t);
+    if(w === 'new') return addWorkdays(t, Math.floor(queue.indexOf(h) / Math.max(1, cfg().newPerDay)) + 1);
+    return '';
+  }
+  // Start new households: the daily number, and more while the day holds
+  // fewer attempts than the goal.
+  function startNew(t) {
+    var changed = false, day = dayRecord(), cf = cfg(), p = plan(), have = p.used + p.planned;
     households().filter(function(h) { return why(h) === 'new'; }).sort(order).forEach(function(h) {
       var need = pattern(h)[0] || 0;
-      if(day.started >= cf.newPerDay || need > room) return;
+      if((day.started >= cf.newPerDay && have >= cf.dailyMin) || have + need > cf.dailyCap) return;
       h.crm.cad.started = true; h.crm.cad.next = t;
-      day.started++; room -= need; changed = true;
+      day.started++; have += need; changed = true;
     });
     return changed;
   }
@@ -416,6 +499,11 @@ window.CRM = (function() {
       return a.block - b.block || (b.warm ? 1 : 0) - (a.warm ? 1 : 0) || (a.late ? 1 : 0) - (b.late ? 1 : 0) || a.i - b.i;
     });
     return out;
+  }
+  // People of one kind who aren't on today's list, soonest first
+  function upcoming(character) {
+    return households().filter(function(h) { return place(h).character === character && ['rest','new','meeting','paused'].indexOf(why(h)) !== -1; })
+      .sort(function(a, b) { return val(a, 'Next Contact') < val(b, 'Next Contact') ? -1 : val(a, 'Next Contact') > val(b, 'Next Contact') ? 1 : order(a, b); });
   }
   // What this contact is for, and how to make it.
   function advice(h) {
@@ -513,12 +601,12 @@ window.CRM = (function() {
       stage_goal: p.stage ? p.stage.goal || null : null,
       aum: a || null, aum_label: p.stage && p.stage.counts === 'won' ? 'AUM' : 'Potential AUM',
       estimated_annual_fee: a ? Math.round(fe.amount) : null, below_minimum: fe.belowMinimum,
-      attempts_since_last_success: n.since, attempts_ever: n.ever, last_success: n.lastSuccess || null, dark: isDark(h), stuck: stuck(h),
+      attempts_since_last_success: n.since, attempts_ever: n.ever, last_success: n.lastSuccess || null, next_contact: val(h, 'Next Contact') || null, dark: isDark(h), stuck: stuck(h),
       cadence: {profile: C.Cadence[cadence(h)].name, status: why(h), cycle: c.cad ? c.cad.cycle : null, next: c.cad ? c.cad.next : null},
       missing: missing(h), tags: h.fields['Tags'] || '', other_details: other,
       gaps: gapsOf(h).map(function(g) { return {code: g.code, name: g.name, priority: g.priority, solved_in: g.solved, notes: g.text}; }),
-      meetings: meetings(h).map(function(m) { return {id: m.id, start: m.start, end: m.end, type: m.mtype, status: m.status, location: m.location || ''}; }),
-      tasks: kids(h, 'Task').map(function(t) { return {id: t.id, title: t.title, due: t.due, status: t.status, notes: t.notes}; }),
+      meetings: meetings(h).map(function(m) { return {id: m.id, title: m.title, start: m.start, end: m.end, type: m.mtype, status: m.status, location: m.location || ''}; }),
+      tasks: kids(h, 'Task').map(function(t) { return {id: t.id, title: t.title, due: t.due, repeats: t.repeat || null, status: t.status, notes: t.notes}; }),
       notes: notesOf(h).map(function(x) { return {id: x.id, at: x.at, kind: x.kind === 'contact' ? 'contact' : 'for information only', channel: x.channel || null, title: x.title, text: x.notes}; }),
       attempts: log(h.id).map(function(x) { return {at: x.at, channel: x.channel || null, result: x.result, notes: x.notes || ''}; }),
       stage_history: state.db.stageLog.filter(function(s) { return s.hid === h.id; }).map(function(s) { return {at: s.at, from: s.from && stageName(s.from), to: stageName(s.to)}; })
@@ -531,7 +619,8 @@ window.CRM = (function() {
     isWorkday: isWorkday, workdayFrom: workdayFrom, addWorkdays: addWorkdays, addPeriod: addPeriod, blockNow: blockNow, stamp: stamp,
     ensure: ensure, people: people, hasPhone: hasPhone, hasEmail: hasEmail, displayName: displayName, aum: aum, fee: fee, missing: missing,
     labelOf: labelOf, labelName: labelName, place: place, placeUnder: placeUnder, unlabelled: unlabelled, findTree: findTree, addAllTrees: addAllTrees,
-    stageKey: stageKey, stageName: stageName, moveTo: moveTo, gapsOf: gapsOf, meetings: meetings, meetingEnded: meetingEnded, openMeeting: openMeeting,
+    stageKey: stageKey, stageName: stageName, moveTo: moveTo, reparent: reparent, isProject: isProject, projectTasks: projectTasks, seedProjects: seedProjects, completeTask: completeTask, upgrade151: upgrade151,
+    cancelMeeting: cancelMeeting, upcoming: upcoming, restartAfter: restartAfter, ensureTree: ensureTree, gapsOf: gapsOf, meetings: meetings, meetingEnded: meetingEnded, openMeeting: openMeeting,
     dueTasks: dueTasks, notesOf: notesOf, log: log, counts: counts, isDark: isDark, cadence: cadence, pattern: pattern, every: every,
     restartNow: restartNow, recordMiss: recordMiss, recordSuccess: recordSuccess, removeEntry: removeEntry, syncNote: syncNote, push: push,
     dayRecord: dayRecord, countsToday: countsToday, why: why, order: order, refresh: refresh, plan: plan, advice: advice,

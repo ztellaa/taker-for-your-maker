@@ -191,7 +191,7 @@ window.Editor = (function() {
   function applyVisibility(tmpl) {
     var isHousehold = tmpl === 'Household', isTask = tmpl === 'Task';
     var plain = isTask || tmpl === 'Sub-Tree';
-    show(dom.f_title.closest('.field'), !isHousehold && tmpl !== 'Gaps' && tmpl !== 'Meeting'); // a household is named after its people
+    show(dom.f_title.closest('.field'), !isHousehold && tmpl !== 'Gaps'); // a household is named after its people
     show(dom.f_freq.closest('.field'), isHousehold);
     show(dom.f_due.closest('.field'), isTask);
     show(dom.f_status.closest('.field'), isHousehold || isTask);
@@ -229,6 +229,7 @@ window.Editor = (function() {
 
     // Set contact dates if they exist
     dom.f_lastcontact.value = utils.normalizeDate((node.fields && node.fields['Last Contact']) || '');
+    dom.f_nextcontact.readOnly = true; // worked out by the CRM (CRM.nextContact)
     dom.f_nextcontact.value = utils.normalizeDate((node.fields && node.fields['Next Contact']) || '');
 
     buildPalette(node.color);

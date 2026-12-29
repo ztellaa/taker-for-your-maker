@@ -31,9 +31,11 @@ The application uses vanilla JavaScript with modules loaded via script tags in a
 17. **worklist.js** - Tasks view, notice strip, tree roles window
 18. **import-ui.js** - Dry-run report and Migrate
 19. **clients.js** - Weekly Salesforce CSV and warm-up list
-20. **cairn.js** - Cairn prompts and `cairn_exports.txt`
-21. **scorecard.js** - Scorecard view
-22. **editor.js**, **modals.js** (backups, mailing, lead CSV, settings), **events.js**, **search-advanced.js**, **main.js**
+20. **outlook.js** - Outlook calendar import: `parse()` and `plan()` are pure, `preview()` shows the result, nothing changes until Import
+21. **complications.js** - Non-modal window of data tools (`TOOLS`); first one finds and merges duplicates
+22. **cairn.js** - Cairn prompts and `cairn_exports.txt`
+23. **scorecard.js** - Scorecard view
+24. **editor.js**, **modals.js** (backups, mailing, lead CSV, settings), **events.js**, **search-advanced.js**, **main.js**
 
 All modules expose their functionality through `window.*` namespaces (e.g., `window.Utils`, `window.AppState`, `window.NodeOps`).
 
@@ -43,10 +45,11 @@ Every card is `{id, title, template, status, due, notes, fields, freq, highlight
 - **Sub-Tree**: `label` = `'branch:<key>'` or `'stage:<key>'` (its role), `isRoot` on the one root
 - **Household**: the first person lives in `fields`, others in `people[]`; `crm` = `{createdAt, migrated, override{profile,pattern,frequency,pausedUntil}, displayName, leadSource, type, owner, large, stage, stageAt, highlightUntil, cad, darkResetAt, sfExportedAt, sfDismissed}`
 - **Note**: `kind` (`'info'` or `'contact'`), `channel`, `at`, `source`, `revisions[]`, `entryId` (its line in the attempt log)
-- **Meeting**: `start`, `end`, `mtype`, `location`, `status` (`scheduled`, `held`, `cancelled`), `source`
+- **Meeting**: `start`, `end`, `mtype`, `location`, `status` (`scheduled`, `held`, `cancelled`), `source`; `title` is its name. From Outlook also `okeys[]`, `ostart`, `osubject` (what the calendar last said)
+- **Task**: `repeat` (a key of `CrmConfig.Repeats`, or empty), `repeatDay`, `doneLog[]`. Finish one with `CRM.completeTask()`, never by setting `status`
 - **Gaps**: `slots[]` of `{code, text}`, up to 8; one card per household
 
-`state.db` holds `config` (overrides of `CrmConfig.Defaults`), `attempts` (the log every counter is worked out from), `stageLog`, `clients`, `days` (goals fired, warm-up picks), `imports` and `legacyWeekly`.
+`state.db` holds `config` (overrides of `CrmConfig.Defaults`), `attempts` (the log every counter is worked out from), `stageLog`, `clients`, `days` (goals fired, warm-up picks), `imports`, `legacyWeekly`, `notDuplicates` and `outlook`. `v151` marks a save that has had its old tasks cleared (`Storage.upgrade`, once, after a backup).
 
 Local date-times are `YYYY-MM-DDTHH:MM` in Calgary time. Use `Utils.today()`, `Utils.calgaryNow()` and `CRM.stamp()`, never `new Date().toISOString()`.
 
@@ -54,10 +57,13 @@ Local date-times are `YYYY-MM-DDTHH:MM` in Calgary time. Use `Utils.today()`, `U
 
 - A household's character and stage come from its **nearest labelled ancestor**. Several trees may share a role. Unlabelled trees get no calls and are named in the notice strip. Labelled trees can't be deleted. Households never sit inside households.
 - **Ladder** (`crm.js: sync/advance/endCycle`): prospects 3,2,1,1,0,0,2 attempts over 7 workdays, resting 1 week, 1 month, then 3 months. COIs, Socials and Not Ready run on a period with one retry the next week. No phone number: 3 messages a cycle to get one.
-- **Order**: task due, later stage, known AUM first, oldest attempt. Limit 45 attempts a day, 4 new households a day.
+- **Order**: task due, later stage, known AUM first, oldest attempt. Goal 35 attempts a day (`dailyMin`), limit 45 (`dailyCap`). 4 new households start a day, and more while the day is short of the goal.
+- **Projects** (`branch:projects`) hold Task cards, never people. `CRM.seedProjects()` adds the first two once.
+- **Next Contact** is written by `CRM.refresh()` and is read-only in the edit window. A date to wait for is `override.pausedUntil`.
+- **Tasks view** shows the next 5, 10, 20 or all contacts per group (`perGroup`, 0 = all): today's list first, then whoever is due soonest.
 - **Success** resets "since last successful" and returns a prospect after 7 days, unless a meeting is booked. A held meeting's Note resets the counters but isn't an attempt.
 - **Dark**: prospects only, above 30 misses since the last success or reset. They leave the list until reviewed.
-- Migrated history never counts in the counters, goals or scorecard.
+- The importer leaves old tasks out and lists them in its report. Migrated history never counts in the counters, goals or scorecard.
 - After changing cards or logs directly, call `Storage.markDirty()` (it also clears the CRM cache), then `Render.renderMindMap()` and `Render.buildList()`. If you read CRM results before that, call `CRM.invalidate()` first.
 
 ### Persistence
@@ -73,24 +79,24 @@ Folder contents: `cairn_exports.txt`, `exports/` (`cairn`, `households`, `subtre
 ### Rendering System
 
 The mind map uses a dual-layer rendering approach:
-- **SVG layer** (`#linkLayer`) - White Bezier curves connecting parent-child nodes
+- **SVG layer** (`#linkLayer`) - Bezier curves in the branch colour connecting parent-child nodes
 - **HTML layer** (`#nodeLayer`) - Positioned node cards with absolute positioning
 
 Coordinates are managed through `state.zoom`, `state.tx`, `state.ty` and individual `node.pos` values. The stage transform combines global pan/zoom with per-node positions. On launch, the viewport is centered on the root node (`events.centerOnNode(state.map)`, called from `main.js:init()`).
 
-Card colour order: dark (deep red), moved to a new stage today, the card's own background colour, default. The frame is always the card's own colour.
+Card colour order: dark (deep red), moved to a new stage today, the card's own background colour, default. `lookOf()` in `render.js` gives `--c`: the colour Jon picked, else the colour of the branch (`CrmConfig.Branches`). `.on-dark` flips the text for dark backgrounds.
 
-- **Selection highlight** (v14.2.1) - `render.js:highlightSelection()` gives selected cards a thick white outline (3px width), doubled reach for multi-selected cards (`state.multiSelectedIds`) vs. a single selection. Since `.node` cards live inside the zoom-scaled `#stage`, the outline width/offset are divided by `state.zoom` so they read as a consistent on-screen size at any zoom level - re-applied after every zoom change (`events.js`: `applyZoom()`, the wheel handler, and `zoomResetBtn`), not just on selection changes.
+- **Selection highlight** (v14.2.1) - `render.js:highlightSelection()` gives selected cards a thick blue outline (3px width), doubled reach for multi-selected cards (`state.multiSelectedIds`) vs. a single selection. Since `.node` cards live inside the zoom-scaled `#stage`, the outline width/offset are divided by `state.zoom` so they read as a consistent on-screen size at any zoom level - re-applied after every zoom change (`events.js`: `applyZoom()`, the wheel handler, and `zoomResetBtn`), not just on selection changes.
 
 ### Multi-select (v14.2)
 
-Hold **Shift** or **Ctrl** (treated identically - no range-vs-toggle distinction) and drag from empty canvas to draw a marquee-select rectangle (`events.js:initPanning()`, `.marquee-select` in `styles.css` - a screen-space `position:fixed` div, not affected by canvas zoom/pan); every card intersecting it (via `getBoundingClientRect()`) is added to `state.multiSelectedIds`. Shift/ctrl+click a single card toggles it into/out of that set instead of starting a drag. Clicking (and holding) any card that's part of the current multi-selection drags the whole group together via `state.drag.group` (an array of ids) - group drags translate every selected node by the same raw delta and skip the single-drag overlap-avoidance/reparent-on-drop logic entirely, so multiple simultaneously-moving nodes don't fight each other. A plain click on empty canvas (`initStageClick()`) clears `multiSelectedIds` along with resetting `state.selectedId` to root.
+Hold **Shift** or **Ctrl** (treated identically - no range-vs-toggle distinction) and drag from empty canvas to draw a marquee-select rectangle (`events.js:initPanning()`, `.marquee-select` in `styles.css` - a screen-space `position:fixed` div, not affected by canvas zoom/pan); every card intersecting it (via `getBoundingClientRect()`) is added to `state.multiSelectedIds`. Shift/ctrl+click a single card toggles it into/out of that set instead of starting a drag. Dragging any card of the selection drags them all. The card under the pointer is the drop target: `events.js:movable()` says what may go there and `moveCards()` moves it, one card or many. The bar at the bottom of the map (`selectionBar()`) does the same from a list of trees. A moved card gets the next free place from `NodeOps.nextChildPos(parent, card)` and is `anchored`, so it then moves with its tree. A card dropped on another without joining it slides to a free place (`NodeOps.settle`). A plain click on empty canvas (`initStageClick()`) clears `multiSelectedIds` along with resetting `state.selectedId` to root.
 
 ### View Modes
 
 Three view modes toggle visibility:
 1. **Mind Map** - Visual tree with drag-and-drop positioning
-2. **Tasks** - The day's plan: meetings, warm-up, then the three call blocks, with filters
+2. **Tasks** - Meetings, then Prospecting, COI, Clients, Social and Projects, with filters and phone and email links
 3. **Scorecard** - Activity, results and targets
 
 All views operate on the same underlying data structure (`state.map`).
@@ -154,7 +160,7 @@ python -m http.server 8000
 
 ### Changing persistence format
 - `Storage.VERSION`, `payload()` and `applyV15()` in `storage.js`; older versions in `importer.js`
-- Current version: 15.0.0. The Outlook import is specified in `docs/outlook-calendar-import.md` and not built
+- Current version: 15.1.0. The Outlook import is described in `docs/outlook-calendar-import.md`; its macro is `docs/outlook-export.bas`
 
 ## Date Formatting
 

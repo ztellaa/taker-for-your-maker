@@ -50,6 +50,7 @@ window.DOM = (function() {
     analyticsView: $('#analyticsView'),
     taskList: $('#taskList'),
     statusFilters: $('#statusFilters'),
+    showLimit: $('#showLimit'),
 
     // Editor modal
     editorBackdrop: $('#editorBackdrop'),
@@ -140,6 +141,11 @@ window.DOM = (function() {
     rolesBtn: $('#rolesBtn'),
     clientsBtn: $('#clientsBtn'),
     clientsFile: $('#clientsFile'),
+    outlookBtn: $('#outlookBtn'),
+    outlookFile: $('#outlookFile'),
+    complicationsBtn: $('#complicationsBtn'),
+    toolWindow: $('#toolWindow'),
+    selectionBar: $('#selectionBar'),
     settingsBtn: $('#settingsBtn'),
     muteBtn: $('#muteBtn'),
     scorecard: $('#scorecard')

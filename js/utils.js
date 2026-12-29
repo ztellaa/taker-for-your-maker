@@ -85,6 +85,8 @@ window.Utils = {
       inprogress:'In progress',
       blocked:'Blocked',
       done:'Done',
+      open:'Open',
+      cancelled:'Cancelled',
       'A-tier':'A-tier',
       'B-tier':'B-tier',
       'C-tier':'C-tier',
@@ -235,6 +237,18 @@ window.Utils = {
     }
 
     return rows.filter(function(r) { return !(r.length === 1 && r[0].trim() === ''); });
+  },
+
+  // Clickable phone number and email. Extensions are shown but not dialled.
+  phoneLink: function(s) {
+    s = String(s || '').trim();
+    var d = s.replace(/(?:ext\.?|x)\s*\d+$/i, '').replace(/\D/g, '');
+    if(!s) return '';
+    return d.length < 7 ? this.esc(s) : '<a href="tel:' + (d.length === 10 ? '+1' + d : (d.length === 11 && d[0] === '1' ? '+' : '') + d) + '">' + this.esc(s) + '</a>';
+  },
+  emailLink: function(s) {
+    s = String(s || '').trim();
+    return s ? '<a href="mailto:' + this.esc(encodeURIComponent(s).replace(/%40/g, '@')) + '">' + this.esc(s) + '</a>' : '';
   },
 
   // Convert frequency to days
