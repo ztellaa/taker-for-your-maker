@@ -26,7 +26,7 @@
       </select>
       <button class="btn" id="addChild" type="button">Add Card</button>
       <button class="btn" id="editNode" type="button">Edit</button>
-      <button class="btn" id="bgColorBtn" type="button" title="Set background color">BG Color</button>
+      <button class="btn" id="bgColorBtn" type="button" title="Map background, and how thick the lines between cards are">BG Color</button>
       <button class="btn" id="toggleHighlight" type="button">Flag</button>
       <button class="btn" id="foldBtn" type="button">Fold</button>
       <button class="btn accent" id="attemptBtn" type="button" title="Log an attempt to the selected household">Attempt</button>
@@ -334,9 +334,9 @@ John Smith,john@example.com,555-123-4567,https://www.linkedin.com/in/example,Met
 <!-- Background Color Picker Modal -->
 <div class="modal-backdrop" id="bgColorBackdrop" aria-hidden="true">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="bgColorTitle" style="max-width:320px">
-    <h3 id="bgColorTitle">Card Background Color</h3>
+    <h3 id="bgColorTitle">Map background and lines</h3>
     <div class="field" style="margin-bottom:16px">
-      <label>Pick a color</label>
+      <label>Background color</label>
       <div style="display:flex;gap:12px;align-items:center">
         <input type="color" id="bgColorPicker" value="#003168" style="width:60px;height:40px;border:none;cursor:pointer" />
         <input type="text" id="bgColorHex" placeholder="#000000" style="flex:1;font-family:monospace" maxlength="7" />
@@ -345,6 +345,14 @@ John Smith,john@example.com,555-123-4567,https://www.linkedin.com/in/example,Met
     <div class="field" style="margin-bottom:16px">
       <label>Preview</label>
       <div id="bgColorPreview" style="height:40px;border-radius:8px;border:2px solid var(--border);background:var(--panel)"></div>
+    </div>
+    <div class="field" style="margin-bottom:12px">
+      <label for="lineWidth">First line: <span id="lineWidthOut"></span></label>
+      <input type="range" id="lineWidth" min="1" max="30" step="1" />
+    </div>
+    <div class="field" style="margin-bottom:16px">
+      <label for="lineFade">Fall-off: <span id="lineFadeOut"></span></label>
+      <input type="range" id="lineFade" min="5" max="70" step="5" />
     </div>
     <div class="actions">
       <button class="btn" id="clearBgColor" type="button">Clear Color</button>

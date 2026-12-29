@@ -16,6 +16,8 @@ window.CrmConfig = (function() {
     clientsMax: 4,
     clientMaxAttemptsPerDay: 2,
     csvMaxAgeDays: 7,
+    lineWidth: 6,   // thickness of the lines from the root, in pixels
+    lineFade: 30,   // how much thinner each next line is, in percent
     taskDueDays: 7,  // a new task is due this many days from today
     muted: false,
     blocks: [

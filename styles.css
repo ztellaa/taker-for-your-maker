@@ -51,8 +51,7 @@
     position:sticky;
     top:0;
     z-index:1000;
-    background:linear-gradient(180deg,rgba(26,27,30,.98),rgba(26,27,30,.95));
-    backdrop-filter:saturate(1.2) blur(12px);
+    background:linear-gradient(180deg,#1a1b1e,#1c1d20);
     border-bottom:1px solid var(--border);
     padding:12px 16px;
     box-shadow: 0 2px 8px rgba(0,0,0,.2);
@@ -210,11 +209,12 @@
   .stage{
     position:absolute;
     transform-origin:0 0;
-    will-change:transform;
     min-width:100%;
     min-height:100%;
   }
   
+  svg.links path{ stroke-width:max(calc(var(--w) * 1px), calc(var(--least) * 1px / var(--z, 1))); }
+
   svg.links{
     position:absolute;
     inset:0;
@@ -1070,3 +1070,15 @@
   .tint input{ width:46px; height:30px; padding:2px; border:1px solid var(--border); border-radius:6px; background:var(--panel-2); cursor:pointer; }
   .tint.unset input{ opacity:.28; } .tint.unset button{ visibility:hidden; }
   .tint .btn{ padding:2px 8px; }
+
+  /* Far out, the browser ran out of memory for layers: lines flickered and the
+     top bar went missing. So the map has no layer of its own (no will-change on
+     .stage), and far out its cards have no shadows or transitions. */
+  .far .node, .far .node .actions{ transition:none; }
+  .far .node:not(.moved-card, .drop-target, .drop-no, .dragging){ box-shadow:none; }
+  .far .node.highlight{ animation:none; }
+  .far .node:not(:hover, .selected) .actions{ display:none; }
+
+  /* The map stays in sight while its background and lines are being set */
+  #bgColorBackdrop{ background:none; backdrop-filter:none; justify-content:flex-end; align-items:flex-start; padding-top:170px; }
+  #bgColorBackdrop input[type=range]{ width:100%; padding:0; accent-color:var(--rbc-light-blue); }

@@ -73,6 +73,8 @@ window.Events = (function() {
     dom.stageWrap.style.backgroundSize = dot + 'px ' + dot + 'px';
     dom.stageWrap.style.backgroundPosition = state.tx + 'px ' + state.ty + 'px';
     dom.stage.style.transform = 'translate('+state.tx+'px, '+state.ty+'px) scale('+state.zoom+')';
+    dom.linkLayer.style.setProperty('--z', state.zoom);
+    dom.stageWrap.classList.toggle('far', state.zoom < 0.4);
     utils.$('#zoomReset').textContent = Math.round(state.zoom*100)+'%';
   }
 
@@ -618,12 +620,21 @@ window.Events = (function() {
       dom.fileInput.value = '';
     };
 
-    // Mindmap background color picker. Per-card background is set separately,
+    // Mindmap background color picker, with the thickness of the lines. Per-card background is set separately,
     // via the node editor's own Background Color palette (editor.js) - this
     // toolbar button always targets the map/viewport, unambiguously.
     var currentBgColor = null;
     var originalBgColor = null; // Store original for cancel/revert
     var liveUpdateTimer = null; // Debounce timer
+    var linesBefore = null;
+    function setLines(width, fade) {
+      state.db.config.lineWidth = width; state.db.config.lineFade = fade;
+      dom.lineWidth.value = width; dom.lineFade.value = fade;
+      utils.$('#lineWidthOut').textContent = width + ' px';
+      utils.$('#lineFadeOut').textContent = fade + '% thinner each step';
+      window.Render.redrawLinks();
+    }
+    dom.lineWidth.oninput = dom.lineFade.oninput = function() { setLines(+dom.lineWidth.value, +dom.lineFade.value); };
 
     function updateBgColorPreview(color) {
       dom.bgColorPreview.style.backgroundColor = color || '#eaf0f7';
@@ -641,12 +652,15 @@ window.Events = (function() {
     function revertColor() {
       if(liveUpdateTimer) clearTimeout(liveUpdateTimer);
       applyMapBackground(originalBgColor);
+      setLines(linesBefore.width, linesBefore.fade);
     }
 
     dom.bgColorBtn.onclick = function() {
       currentBgColor = state.mapBgColor || '#eaf0f7';
       originalBgColor = state.mapBgColor || null;
-      utils.$('#bgColorTitle').textContent = 'Mindmap Background Color';
+      utils.$('#bgColorTitle').textContent = 'Map background and lines';
+      linesBefore = {width: window.CRM.cfg().lineWidth, fade: window.CRM.cfg().lineFade};
+      setLines(linesBefore.width, linesBefore.fade);
 
       dom.bgColorPicker.value = currentBgColor || '#eaf0f7';
       dom.bgColorHex.value = currentBgColor || '';

@@ -83,6 +83,7 @@ Folder contents: `cairn_exports.txt`, `exports/` (`cairn`, `households`, `subtre
 
 The mind map uses a dual-layer rendering approach:
 - **SVG layer** (`#linkLayer`) - Bezier curves in the branch colour connecting parent-child nodes
+  Line thickness starts at `lineWidth` and falls by `lineFade` percent each step, both set in the BG Color window
 - **HTML layer** (`#nodeLayer`) - Positioned node cards with absolute positioning
 
 Coordinates are managed through `state.zoom`, `state.tx`, `state.ty` and individual `node.pos` values. The stage transform combines global pan/zoom with per-node positions. On launch, the viewport is centered on the root node (`events.centerOnNode(state.map)`, called from `main.js:init()`).
@@ -92,6 +93,8 @@ Every card has a background (`--card`, drawn as a slight left to right gradient)
 **Size**: trees are drawn at `scale` (default 1.5, `NodeOps.scaleOf()`) with the CSS `scale` property, so `offsetHeight` is the unscaled height. Use `NodeOps.setScale()` to change it. `NodeOps.makeRoom()` ran once per older save (`db.v152`). `.on-dark` flips the text for dark backgrounds.
 
 - **Selection highlight** (v14.2.1) - `render.js:highlightSelection()` gives selected cards a thick blue outline (3px width), doubled reach for multi-selected cards (`state.multiSelectedIds`) vs. a single selection. Since `.node` cards live inside the zoom-scaled `#stage`, the outline width/offset are divided by `state.zoom` so they read as a consistent on-screen size at any zoom level - re-applied after every zoom change (`events.js`: `applyZoom()`, the wheel handler, and `zoomResetBtn`), not just on selection changes.
+
+**Far zoom**: keep `.stage` free of `will-change`, group opacity and other things that give it or its cards a layer. A large map then needs hundreds of layers, and Chrome drops some of them (missing lines, missing top bar). Below 40% `stageTransform()` adds `.far`, which drops shadows and transitions.
 
 Dragging the empty map and letting go throws it (`startGlide()` in `events.js`). Call `stopGlide()` before setting `state.tx` or `state.ty` yourself.
 

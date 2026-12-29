@@ -113,6 +113,8 @@ window.DOM = (function() {
     bgColorBtn: $('#bgColorBtn'),
     bgColorPicker: $('#bgColorPicker'),
     bgColorHex: $('#bgColorHex'),
+    lineWidth: $('#lineWidth'),
+    lineFade: $('#lineFade'),
     bgColorPreview: $('#bgColorPreview'),
     clearBgColorBtn: $('#clearBgColor'),
     cancelBgColorBtn: $('#cancelBgColor'),

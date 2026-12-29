@@ -85,10 +85,10 @@ window.Render = (function() {
     var g = document.createElementNS('http://www.w3.org/2000/svg','g');
     g.setAttribute('fill','none');
     g.setAttribute('stroke-linecap','round');
-    g.setAttribute('opacity','0.55');
+    g.setAttribute('stroke-opacity','0.55'); // per line: opacity on the group needs a layer as large as the map
     dom.linkLayer.appendChild(g);
 
-    var at = {};
+    var at = {}, x0 = Infinity, y0 = Infinity, xe = -Infinity, ye = -Infinity, first = CRM.cfg().lineWidth, keep = 1 - CRM.cfg().lineFade / 100;
     cardMap.forEach(function(el, id) { at[id] = el.offsetHeight; }); // read every height once, before drawing
     nodeOps.bfs(state.map, function(n, p, depth) {
       if(!p || !visible.has(n.id) || !visible.has(p.id)) return;
@@ -99,9 +99,20 @@ window.Render = (function() {
       var path = document.createElementNS('http://www.w3.org/2000/svg','path');
       path.setAttribute('d', 'M ' + x1 + ' ' + y1 + ' C ' + (x1 + bend) + ' ' + y1 + ', ' + (x2 - bend) + ' ' + y2 + ', ' + x2 + ' ' + y2);
       path.setAttribute('stroke', lookOf(n.template === 'Household' || n.template === 'Sub-Tree' ? n : p));
-      path.setAttribute('stroke-width', Math.max(2, 6 - depth * 1.4));
+      // Each step away from the root is thinner. --least keeps a line visible far
+      // out, also thinner with every step.
+      var part = Math.pow(keep, depth - 1);
+      path.style.setProperty('--w', (first * part).toFixed(3));
+      path.style.setProperty('--least', (0.6 + 1.6 * part).toFixed(3));
+      x0 = Math.min(x0, x1, x2, x1 + bend, x2 - bend); xe = Math.max(xe, x1, x2, x1 + bend, x2 - bend); y0 = Math.min(y0, y1, y2); ye = Math.max(ye, y1, y2);
       g.appendChild(path);
     });
+    // The drawing covers all its lines, so none is dropped as out of sight
+    if(x0 < xe) {
+      var pad = 60, w = xe - x0 + pad * 2, h = ye - y0 + pad * 2, s = dom.linkLayer.style;
+      s.left = x0 - pad + 'px'; s.top = y0 - pad + 'px'; s.width = w + 'px'; s.height = h + 'px';
+      dom.linkLayer.setAttribute('viewBox', (x0 - pad) + ' ' + (y0 - pad) + ' ' + w + ' ' + h);
+    }
   }
   // While cards are being dragged: only the links change
   function redrawLinks() {
