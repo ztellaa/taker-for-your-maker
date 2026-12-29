@@ -960,10 +960,17 @@
   .node{
     --card:#fff; --ink:#16233a; --soft:#56657c; --line:rgba(22,35,58,.13); --link:#005daa; --wash:color-mix(in srgb, var(--c) 9%, white);
     position:absolute; z-index:1; width:var(--node-w); padding:13px 14px 12px; border:1px solid var(--line); border-radius:16px;
-    background:linear-gradient(90deg, var(--card), color-mix(in srgb, var(--card) 92%, black)); color:var(--ink); box-shadow:0 1px 2px rgba(16,36,66,.08), 0 6px 18px rgba(16,36,66,.09);
+    background:linear-gradient(90deg, var(--card), var(--end)); color:var(--ink); box-shadow:0 1px 2px rgba(16,36,66,.08), 0 6px 18px rgba(16,36,66,.09);
     user-select:none; touch-action:none; transition:box-shadow .18s ease, transform .18s ease;
   }
   .node.on-dark{ --ink:#fff; --soft:rgba(255,255,255,.8); --line:rgba(255,255,255,.24); --link:#cfe6ff; --wash:rgba(255,255,255,.16); }
+  /* Where the gradient ends: a darker shade of the background. Cards nobody
+     coloured run into a tint of their branch instead of into grey. */
+  .node{ --end:color-mix(in srgb, var(--card) 76%, black); }
+  @supports (color:oklch(from red l c h)){ .node.filled:not(.on-dark){ --end:oklch(from var(--card) calc(l * .83) calc(c * 1.3) h); } } /* light colours would turn grey with black */
+  .node:not(.filled, .on-dark){ --end:color-mix(in srgb, var(--b) 24%, white); }
+  .node.subtree:not(.filled, .on-dark){ --end:color-mix(in srgb, var(--b) 42%, white); }
+  .node.filled:not(.on-dark){ --soft:rgba(22,35,58,.86); }
   .node.framed{ border:3px solid var(--c); }
   .node:hover{ z-index:20; box-shadow:0 2px 4px rgba(16,36,66,.1), 0 14px 32px rgba(16,36,66,.18); }
   .node.selected{ z-index:21; }

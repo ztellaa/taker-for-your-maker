@@ -22,7 +22,7 @@ window.Render = (function() {
     if(n.template !== 'Sub-Tree' || n.isRoot || depth !== 1) return null;
     return (!n.colorIsCustom && CRM.pickedFrame(n)) || baseOf(n); // versions before 15.2 filled a branch with its frame colour
   }
-  function isDarkColour(hex) { var c = utils.hexToRgb(hex); return (c.r * 299 + c.g * 587 + c.b * 114) / 1000 < 140; }
+  function isDarkColour(hex) { var c = utils.hexToRgb(hex); return (c.r * 299 + c.g * 587 + c.b * 114) / 1000 < 150; } // the card gets darker to the right
 
   var ICON = {
     Task: '<path d="M4 12.5l5 5L20 6.5"/>', Note: '<path d="M5 6h14M5 12h14M5 18h9"/>', Gaps: '<path d="M12 3l9 17H3zM12 10v4M12 17v.5"/>', Meeting: '<path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"/>',
@@ -204,7 +204,7 @@ window.Render = (function() {
       // a new stage today shows as a gold edge, so it never hides the colour.
       var fill = fillOf(n, depth), onDark = n.isRoot && !fill;
       if(household && CRM.isDark(n) && !n.bgColor) { card.classList.add('dark-card'); onDark = true; }
-      else if(fill) { card.style.setProperty('--card', fill); onDark = isDarkColour(fill); }
+      else if(fill) { card.style.setProperty('--card', fill); card.classList.add('filled'); onDark = isDarkColour(fill); }
       if(household && n.crm.highlightUntil === tdy) card.classList.add('moved-card');
       if(onDark) card.classList.add('on-dark');
 
